@@ -732,11 +732,19 @@ export async function listWithdrawalRequestRows(config, options = {}) {
   if (walletError) throw walletError;
   const walletById = Object.fromEntries((wallets || []).map((wallet) => [wallet.id, wallet]));
 
+  // The name on the bank account, so the operator can check it before paying.
+  const { data: payoutProfiles, error: payoutError } = mentorIds.length
+    ? await supabase.from("mentor_profiles").select("id, account_holder_name").in("id", mentorIds)
+    : { data: [], error: null };
+  if (payoutError) throw payoutError;
+  const holderById = Object.fromEntries((payoutProfiles || []).map((profile) => [profile.id, profile.account_holder_name]));
+
   const enriched = rows.map((row) => ({
     ...row,
     mentor_name: profileById[row.mentor_id]?.name ?? null,
     mentor_email: profileById[row.mentor_id]?.email ?? null,
     wallet_balance: walletById[row.mentor_id]?.balance ?? null,
+    account_holder_name: holderById[row.mentor_id] ?? null,
   }));
 
   return { rows: enriched, count };
