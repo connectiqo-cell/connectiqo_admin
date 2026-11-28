@@ -15,6 +15,7 @@ const smtpLogin = read("20261031130000_email_smtp_login.sql");
 const anyProvider = read("20261031140000_email_smtp_any_provider.sql");
 const brandEmails = read("20261031150000_brand_email_triggers.sql");
 const dailyLimit = read("20261101000000_email_daily_limit_old_accounts.sql");
+const missingPhone = read("20261128160000_missing_fields_phone.sql");
 const saumya = read("20261025020000_emails_follow_account_status.sql");
 // Only can_email_user() from that migration; the rest drops columns not stubbed here.
 const canEmailUser = saumya.slice(
@@ -73,7 +74,7 @@ before(async () => {
       $$ select coalesce(nullif(current_setting('test.is_admin', true), ''), 'false')::boolean $$;
     create function public.mentor_freeze_is_active(f boolean, until timestamptz) returns boolean language sql stable as
       $$ select coalesce(f, false) and (until is null or until > now()) $$;
-    create table public.profiles (id uuid primary key, name text, email text, avatar_url text,
+    create table public.profiles (id uuid primary key, name text, email text, avatar_url text, phone text,
       is_frozen boolean default false, deleted_at timestamptz, created_at timestamptz default now());
     create table public.mentor_profiles (id uuid primary key references profiles(id),
       specialization text, bio text, category text, experience_years int, price_per_hour numeric,
@@ -113,6 +114,7 @@ before(async () => {
   await db.exec(anyProvider);
   await db.exec(brandEmails);
   await db.exec(dailyLimit);
+  await db.exec(missingPhone);
   await db.exec(`update email_trigger_settings set creator_emails_enabled_at = now() - interval '30 days'`);
 });
 
@@ -557,6 +559,7 @@ test("existing companies and campaigns get nothing when the migration runs", asy
   await closeQueue();
   await db.exec(brandEmails);
   await db.exec(dailyLimit);
+  await db.exec(missingPhone);
   assert.deepEqual(await claim(), []);
 });
 
@@ -792,6 +795,17 @@ test("the daily limit holds routine emails in the queue; booking and test emails
   await closeQueue();
 });
 
+test("the missing-fields list names the phone number, so it matches the 11-factor score", async () => {
+  const id = await creator({ completeness: 10 });
+  const missing = async () => (await one(`select creator_missing_profile_fields(m) as list from mentor_profiles m where id = $1`, [id])).list;
+  assert.ok((await missing()).includes("Phone number"));
+  await q(`update profiles set phone = $2 where id = $1`, [id, "9876543210"]);
+  assert.equal((await missing()).includes("Phone number"), false);
+  await q(`update profiles set phone = $2 where id = $1`, [id, "   "]);
+  assert.ok((await missing()).includes("Phone number"), "blank counts as missing");
+  assert.equal((await missing()).length, 11, "11 factors, all missing for an empty profile");
+});
+
 test("the migrations are safe to run twice", async () => {
   await db.exec(migration);
   await db.exec(sendingMode);
@@ -800,4 +814,5 @@ test("the migrations are safe to run twice", async () => {
   await db.exec(anyProvider);
   await db.exec(brandEmails);
   await db.exec(dailyLimit);
+  await db.exec(missingPhone);
 });

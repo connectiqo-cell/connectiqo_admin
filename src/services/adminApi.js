@@ -132,6 +132,14 @@ function assertAllowedTable(tableName) {
   }
 }
 
+/**
+ * Columns to read. profiles.phone is private (the app only grants SELECT on the columns below),
+ * so asking for "*" on profiles fails once that grant is in place.
+ */
+export const PROFILE_COLUMNS =
+  "id, role, name, email, avatar_url, created_at, is_frozen, fcm_token, username, deleted_at, app_build, app_platform";
+export const readableColumns = (tableName) => (tableName === "profiles" ? PROFILE_COLUMNS : "*");
+
 export async function listTableRows(config, tableName, options = {}) {
   assertAllowedTable(tableName);
   // backward compat: plain number treated as limit
@@ -159,7 +167,7 @@ export async function listTableRows(config, tableName, options = {}) {
   const orderColumn    = sortCol || orderConfig?.column;
   const orderAscending = sortCol ? sortDir === "asc" : Boolean(orderConfig?.ascending);
 
-  let query = supabase.from(tableName).select("*", { count: "exact" }).range(from, to);
+  let query = supabase.from(tableName).select(readableColumns(tableName), { count: "exact" }).range(from, to);
 
   if (orderColumn) {
     query = query.order(orderColumn, { ascending: orderAscending, nullsFirst: false });
@@ -236,7 +244,7 @@ export async function getTableRowById(config, tableName, id) {
   assertAllowedTable(tableName);
   if (!id) return null;
   const supabase = getSupabaseClient(config);
-  const { data, error } = await supabase.from(tableName).select("*").eq("id", id).maybeSingle();
+  const { data, error } = await supabase.from(tableName).select(readableColumns(tableName)).eq("id", id).maybeSingle();
   if (error) throw error;
   return data;
 }
@@ -274,7 +282,7 @@ export async function getAdminProfileDetail(config, profileId) {
     unlockBuyerCount,
     unlockOwnedCount,
   ] = await Promise.all([
-    supabase.from("profiles").select("*").eq("id", profileId).maybeSingle(),
+    supabase.from("profiles").select(PROFILE_COLUMNS).eq("id", profileId).maybeSingle(),
     supabase.from("mentor_profiles").select("*").eq("id", profileId).maybeSingle(),
     supabase.from("learner_profiles").select("*").eq("id", profileId).maybeSingle(),
     countExact(supabase, "mentor_videos", "mentor_id", profileId),
