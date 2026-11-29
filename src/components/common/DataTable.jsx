@@ -107,7 +107,7 @@ export function DataTable({
                 </th>
               );
             })}
-            {hasActions ? <th className="text-end table-actions-th">Actions</th> : null}
+            {hasActions ? <th className="text-end table-actions-th col-sticky-end">Actions</th> : null}
           </tr>
         </thead>
         <tbody>
@@ -126,7 +126,7 @@ export function DataTable({
                 </td>
               ))}
               {hasActions ? (
-                <td className="text-end">
+                <td className="text-end col-sticky-end">
                   <div className="table-actions">
                     {hasExtras ? renderExtraActions(row) : null}
                     {hasView ? <ActionButton icon="visibility" label={`View ${rowLabel(row)}`} tone="neutral" onClick={() => onView(row)} /> : null}

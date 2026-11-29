@@ -79,6 +79,9 @@ export function AdminLayout() {
       if (!target || !canScrollX(target)) return;
       // Native trackpad horizontal already works
       if (!event.shiftKey && Math.abs(event.deltaX) > Math.abs(event.deltaY)) return;
+      // Tables are tall: a plain wheel must scroll the page down, not the table sideways.
+      // Shift + wheel, a trackpad swipe, dragging or the scrollbar still move them sideways.
+      if (!event.shiftKey && target.matches(".table-wrap")) return;
       const dy = normalizeDelta(event, target);
       if (!dy) return;
       event.preventDefault();

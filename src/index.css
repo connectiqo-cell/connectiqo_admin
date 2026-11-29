@@ -995,7 +995,8 @@ body,
   scroll-behavior: auto;
   -webkit-overflow-scrolling: touch;
   overscroll-behavior-x: contain;
-  touch-action: pan-x;
+  /* Both directions: a finger on a table must still scroll the page up and down. */
+  touch-action: pan-x pan-y;
   cursor: grab;
   scrollbar-width: thin;
   scrollbar-color: color-mix(in srgb, var(--admin-muted) 45%, transparent) transparent;
@@ -1048,6 +1049,24 @@ body,
   white-space: nowrap;
   font-size: 0.875rem;
   vertical-align: middle;
+}
+
+/* Actions column stays on the right edge while a wide table scrolls sideways,
+   and is never cut to the 200px cell limit above. */
+.table .col-sticky-end {
+  position: sticky;
+  right: 0;
+  z-index: 1;
+  max-width: none;
+  overflow: visible;
+  white-space: nowrap;
+  background: var(--admin-surface);
+  box-shadow: inset 1px 0 0 var(--admin-border), -6px 0 8px -6px rgba(15, 23, 42, 0.18);
+}
+
+.table thead th.col-sticky-end {
+  z-index: 2;
+  background: color-mix(in srgb, var(--admin-surface-2) 90%, var(--admin-surface));
 }
 
 .table td:has(.table-row-actions) {

@@ -170,7 +170,7 @@ export function TrendingCreatorsPage() {
                   <th title="Reviews in the last 30 days / all time">Reviews 30d / all</th>
                   <th>Rating</th>
                   <th>Status</th>
-                  <th style={{ width: 240 }}>Actions</th>
+                  <th className="col-sticky-end">Actions</th>
                 </tr>
               </thead>
               <tbody>
@@ -223,7 +223,7 @@ export function TrendingCreatorsPage() {
                             ) : null}
                           </div>
                         </td>
-                        <td>
+                        <td className="col-sticky-end">
                           <div className="btn-group btn-group-sm">
                             {isPinned ? (
                               <>
