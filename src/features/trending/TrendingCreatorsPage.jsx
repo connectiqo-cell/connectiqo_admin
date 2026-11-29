@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
+import { PaginationBar, paginateRows } from "../../components/common/PaginationBar.jsx";
 import { SearchBar } from "../../components/common/SearchBar.jsx";
 import {
   getTrendingBoard,
@@ -9,7 +10,7 @@ import {
 import { useEnvironment } from "../../app/providers/EnvironmentProvider.jsx";
 import { useAudit } from "../../app/providers/AuditProvider.jsx";
 import { useToast } from "../../app/providers/ToastProvider.jsx";
-import { useUrlState } from "../../hooks/useUrlState.js";
+import { useOnChange, useUrlNumber, useUrlState } from "../../hooks/useUrlState.js";
 
 /** Must match mentorApi.getTrendingMentors(8) on the app Welcome screen. */
 const WELCOME_SLOTS = 8;
@@ -25,6 +26,8 @@ export function TrendingCreatorsPage() {
   const [loading, setLoading] = useState(false);
   const [busyId, setBusyId] = useState(null);
   const [searchQuery, setSearchQuery] = useUrlState("q", "");
+  const [page, setPage] = useUrlNumber("page", 1);
+  const [pageSize, setPageSize] = useUrlNumber("size", 25);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -70,6 +73,10 @@ export function TrendingCreatorsPage() {
       )
     );
   }, [positioned, searchQuery]);
+
+  // Only what's shown is split into pages; positions and pin order use the full list.
+  const pageRows = useMemo(() => paginateRows(visibleRows, page, pageSize), [visibleRows, page, pageSize]);
+  useOnChange(() => setPage(1), [searchQuery, pageSize]);
 
   const runAction = async (row, action, fn, toast) => {
     setBusyId(row.id);
@@ -181,7 +188,7 @@ export function TrendingCreatorsPage() {
                     </td>
                   </tr>
                 ) : (
-                  visibleRows.map((row) => {
+                  pageRows.map((row) => {
                     const busy = busyId === row.id;
                     const isPinned = row.pinned_rank != null;
                     const pinIndex = pinnedIds.indexOf(row.id);
@@ -287,6 +294,14 @@ export function TrendingCreatorsPage() {
             </table>
           </div>
         )}
+
+        <PaginationBar
+          page={page}
+          pageSize={pageSize}
+          total={visibleRows.length}
+          onPageChange={setPage}
+          onPageSizeChange={setPageSize}
+        />
       </div>
     </div>
   );
