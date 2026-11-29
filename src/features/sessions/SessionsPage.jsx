@@ -11,24 +11,27 @@ import { SearchBar } from "../../components/common/SearchBar.jsx";
 import { PaginationBar, paginateRows } from "../../components/common/PaginationBar.jsx";
 import { HScroll } from "../../components/common/HScroll.jsx";
 import { filterRowsBySearch, getSearchResultHint } from "../../utils/searchUtils.js";
+import { useVideoSdkList } from "../../hooks/useVideoSdkList.js";
+import { VideoSdkProgress } from "../../components/common/VideoSdkProgress.jsx";
 import { useOnChange, useUrlNumber, useUrlState } from "../../hooks/useUrlState.js";
 import { CellValue } from "../../components/common/CellValue.jsx";
 import { formatDateTime } from "../../utils/formatters.js";
 
 export function SessionsPage() {
   const { config } = useEnvironment();
-  const [sdkRows, setSdkRows] = useState([]);
   const [appRows, setAppRows] = useState([]);
   const [source, setSource] = useUrlState("source", "app", { allowed: ["app", "sdk"] });
   const [error, setError] = useState("");
-  const [warning, setWarning] = useState("");
   const [loading, setLoading] = useState(false);
   const [viewingRow, setViewingRow] = useState(null);
   const [searchQuery, setSearchQuery] = useUrlState("q", "");
   const [page, setPage] = useUrlNumber("page", 1);
   const [pageSize, setPageSize] = useUrlNumber("size", 25);
-  const [sdkLoading, setSdkLoading] = useState(false);
-  const [sdkLoaded, setSdkLoaded] = useState(false);
+  // VideoSDK is slow, so its list only loads once its tab is opened.
+  const [sdkOpened, setSdkOpened] = useState(source === "sdk");
+  if (source === "sdk" && !sdkOpened) setSdkOpened(true);
+  const sdk = useVideoSdkList(listVideoSdkSessions, config, { enabled: sdkOpened });
+  const { rows: sdkRows, loading: sdkLoading, reload: reloadSdk } = sdk;
 
   const activeRows = source === "sdk" ? sdkRows : appRows;
 
@@ -51,14 +54,14 @@ export function SessionsPage() {
     [filteredRows, page, pageSize]
   );
 
-  const searchHint = getSearchResultHint(filteredRows.length, activeRows.length, searchQuery);
+  const activeTotal = source === "sdk" ? sdk.total ?? sdkRows.length : appRows.length;
+  const searchHint = getSearchResultHint(filteredRows.length, activeRows.length, searchQuery, activeTotal);
 
   useOnChange(() => setPage(1), [source, searchQuery, pageSize]);
 
   const loadApp = useCallback(async () => {
     setLoading(true);
     setError("");
-    setWarning("");
     try {
       const rows = await listAppSessionsFromBookings(config, { limit: 300 });
       setAppRows(rows || []);
@@ -70,39 +73,14 @@ export function SessionsPage() {
     }
   }, [config]);
 
-  const loadSdk = useCallback(async () => {
-    setSdkLoading(true);
-    setWarning("");
-    try {
-      const rows = await listVideoSdkSessions(config);
-      setSdkRows(rows || []);
-      setSdkLoaded(true);
-    } catch (err) {
-      setSdkRows([]);
-      setSdkLoaded(true);
-      setWarning(`VideoSDK: ${err.message || "failed"}`);
-    } finally {
-      setSdkLoading(false);
-    }
-  }, [config]);
-
   useEffect(() => {
     loadApp();
   }, [loadApp]);
 
-  useEffect(() => {
-    if (source === "sdk" && !sdkLoaded && !sdkLoading) {
-      loadSdk();
-    }
-  }, [source, sdkLoaded, sdkLoading, loadSdk]);
-
-  const load = useCallback(async () => {
-    setSdkLoaded(false);
-    await loadApp();
-    if (source === "sdk") {
-      await loadSdk();
-    }
-  }, [loadApp, loadSdk, source]);
+  const load = () => {
+    loadApp();
+    if (sdkOpened) reloadSdk();
+  };
 
   return (
     <div className="admin-card p-3 p-md-4">
@@ -136,7 +114,7 @@ export function SessionsPage() {
         >
           VideoSDK
           <span className="badge rounded-pill bg-secondary-subtle text-secondary-emphasis ms-2">
-            {sdkLoading ? "…" : sdkRows.length}
+            {sdk.total !== null ? sdk.total : sdkLoading ? "…" : sdkRows.length || "—"}
           </span>
         </button>
       </HScroll>
@@ -150,7 +128,10 @@ export function SessionsPage() {
       />
 
       {error ? <div className="alert alert-danger">{error}</div> : null}
-      {warning && !error ? <div className="alert alert-warning py-2 small">{warning}</div> : null}
+      {sdk.error && !error ? <div className="alert alert-warning py-2 small">VideoSDK: {sdk.error}</div> : null}
+      {source === "sdk" ? (
+        <VideoSdkProgress loading={sdkLoading} warning={sdk.warning} loaded={sdkRows.length} total={sdk.total} />
+      ) : null}
 
       {loading ? (
         <div className="d-flex align-items-center gap-2 text-muted py-3">

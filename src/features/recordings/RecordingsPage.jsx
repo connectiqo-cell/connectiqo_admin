@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { SearchBar } from "../../components/common/SearchBar.jsx";
 import { filterRowsBySearch, getSearchResultHint } from "../../utils/searchUtils.js";
 import {
@@ -10,18 +10,28 @@ import { useEnvironment } from "../../app/providers/EnvironmentProvider.jsx";
 import { ConfirmModal } from "../../components/common/ConfirmModal.jsx";
 import { RecordingPlayerModal } from "../../components/common/RecordingPlayerModal.jsx";
 import { PaginationBar, paginateRows } from "../../components/common/PaginationBar.jsx";
+import { VideoSdkProgress } from "../../components/common/VideoSdkProgress.jsx";
 import { useAudit } from "../../app/providers/AuditProvider.jsx";
 import { getRecordingStatus, getRecordingStatusBadgeClass } from "../../utils/recording.js";
 import { useOnChange, useUrlNumber, useUrlState } from "../../hooks/useUrlState.js";
+import { useVideoSdkList } from "../../hooks/useVideoSdkList.js";
 import { IdValue } from "../../components/common/CellValue.jsx";
 import { formatDuration } from "../../utils/formatters.js";
 
 export function RecordingsPage() {
   const { config, environment } = useEnvironment();
   const { addLog } = useAudit();
-  const [rows, setRows] = useState([]);
-  const [error, setError] = useState("");
-  const [loading, setLoading] = useState(false);
+  const {
+    rows,
+    total,
+    loading,
+    error: loadError,
+    warning,
+    reload,
+    removeRow,
+  } = useVideoSdkList(listVideoSdkRecordings, config);
+  const [actionError, setError] = useState("");
+  const error = loadError || actionError;
   const [deleteTarget, setDeleteTarget] = useState(null);
   const [playTarget, setPlayTarget] = useState(null);
   const [playLoadingId, setPlayLoadingId] = useState(null);
@@ -40,27 +50,14 @@ export function RecordingsPage() {
     [filteredRows, page, pageSize]
   );
 
-  const searchHint = getSearchResultHint(filteredRows.length, rows.length, searchQuery);
+  const searchHint = getSearchResultHint(filteredRows.length, rows.length, searchQuery, total ?? rows.length);
 
   useOnChange(() => setPage(1), [searchQuery, pageSize]);
 
-  const load = useCallback(async () => {
-    setLoading(true);
+  const refresh = () => {
     setError("");
-    try {
-      const next = await listVideoSdkRecordings(config);
-      setRows(next || []);
-    } catch (err) {
-      setRows([]);
-      setError(err.message || "Failed to load VideoSDK recordings");
-    } finally {
-      setLoading(false);
-    }
-  }, [config]);
-
-  useEffect(() => {
-    load();
-  }, [load]);
+    reload();
+  };
 
   const handlePlay = async (row) => {
     if (!row?.id) return;
@@ -88,7 +85,8 @@ export function RecordingsPage() {
       });
       setDeleteTarget(null);
       if (playTarget?.id === deleteTarget.id) setPlayTarget(null);
-      await load();
+      removeRow(deleteTarget.id);
+      reload();
     } catch (err) {
       setError(err.message || "Delete failed");
     }
@@ -106,7 +104,7 @@ export function RecordingsPage() {
           <button
             type="button"
             className="btn btn-outline-primary btn-sm"
-            onClick={load}
+            onClick={refresh}
             disabled={loading}
           >
             {loading ? "Refreshing…" : "Refresh"}
@@ -114,6 +112,7 @@ export function RecordingsPage() {
         </div>
 
         {error ? <div className="alert alert-danger">{error}</div> : null}
+        <VideoSdkProgress loading={loading} warning={warning} loaded={rows.length} total={total} />
 
         <SearchBar
           className="mb-3"

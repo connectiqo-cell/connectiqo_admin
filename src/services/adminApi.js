@@ -1,5 +1,6 @@
 import { getSupabaseClient } from "./supabaseClientFactory.js";
 import {
+  countVideoSdk,
   deleteVideoSdkRecording,
   getVideoSdkRecording,
   listVideoSdkRecordings,
@@ -1335,10 +1336,11 @@ export async function listAppSessionsFromBookings(config, { limit = 200 } = {}) 
   }));
 }
 
-export async function listVideoSdkOverview(config) {
+/** Totals for the Overview cards. */
+export async function countVideoSdkOverview(config) {
   const [recordings, sessions] = await Promise.all([
-    listVideoSdkRecordings(config),
-    listVideoSdkSessions(config),
+    countVideoSdk(config, "recordings"),
+    countVideoSdk(config, "sessions"),
   ]);
 
   return {

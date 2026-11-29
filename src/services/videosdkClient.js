@@ -143,40 +143,89 @@ function extractRecordingList(payload) {
   return [];
 }
 
-/** Single-page fetch — VideoSDK list is slow; avoid multi-page loops that time out. */
-export async function listVideoSdkRecordings(config, { page = 1, perPage = 50 } = {}) {
+const LIST_PAGE_SIZE = 50;
+
+const toCount = (value) => (Number.isFinite(value) ? value : null);
+
+/** One page of a VideoSDK list, with the totals VideoSDK reports in `pageInfo`. */
+async function fetchListPage(config, resource, { page, perPage, signal }) {
   try {
     const token = await getVideoToken(config);
-    const response = await axios.get(`${config.videoSdkBaseUrl}/recordings`, {
+    const response = await axios.get(`${config.videoSdkBaseUrl}/${resource}`, {
       headers: authHeaders(token),
       params: { page, perPage },
       timeout: VIDEOSDK_TIMEOUT_MS,
+      signal,
     });
-    return extractRecordingList(response?.data).map(normalizeSdkRecordingListItem);
+    const info = response?.data?.pageInfo;
+    return {
+      items: extractRecordingList(response?.data),
+      total: toCount(info?.total),
+      lastPage: toCount(info?.lastPage),
+    };
   } catch (error) {
     if (error?.message?.includes(" | ")) throw error;
-    throw new Error(axiosErrorMessage(error, "Failed to list VideoSDK recordings"));
+    throw new Error(axiosErrorMessage(error, `Failed to list VideoSDK ${resource}`));
   }
 }
 
-export async function listVideoSdkSessions(config, roomId, { page = 1, perPage = 50 } = {}) {
-  try {
-    const token = await getVideoToken(config);
-    const response = await axios.get(`${config.videoSdkBaseUrl}/sessions`, {
-      headers: authHeaders(token),
-      params: {
-        ...(roomId ? { roomId } : {}),
-        page,
-        perPage,
-      },
-      timeout: VIDEOSDK_TIMEOUT_MS,
-    });
-    const body = response?.data;
-    return Array.isArray(body?.data) ? body.data : Array.isArray(body) ? body : [];
-  } catch (error) {
-    if (error?.message?.includes(" | ")) throw error;
-    throw new Error(axiosErrorMessage(error, "Failed to list VideoSDK sessions"));
+/**
+ * Every record in a VideoSDK list, one page (one request) at a time because the list is slow.
+ * `onProgress({ rows, total })` runs after each page but the last, so rows can be shown early.
+ * If a later page fails, what was loaded is kept: { rows, total, complete: false, error }.
+ * Only a failure on the first page throws.
+ */
+async function listAllPages(config, resource, normalize, { signal, onProgress } = {}) {
+  const byId = new Map();
+  let total = null;
+  for (let page = 1; ; page += 1) {
+    let result;
+    try {
+      result = await fetchListPage(config, resource, { page, perPage: LIST_PAGE_SIZE, signal });
+    } catch (error) {
+      if (page === 1) throw error;
+      return { rows: [...byId.values()], total, complete: false, error: error.message };
+    }
+
+    const before = byId.size;
+    // A record added meanwhile shifts the pages, so the same one can come back twice.
+    result.items.forEach((item, index) => byId.set(item?.id ?? `${page}-${index}`, normalize(item)));
+    total = result.total ?? total;
+    const rows = [...byId.values()];
+    if (signal?.aborted) return { rows, total, complete: false, error: null };
+
+    const isLast =
+      !result.items.length ||
+      (result.lastPage !== null ? page >= result.lastPage : result.items.length < LIST_PAGE_SIZE);
+    if (isLast) {
+      // An empty page before the end means VideoSDK held some back.
+      const complete = result.lastPage === null || page >= result.lastPage;
+      return {
+        rows,
+        total: complete ? rows.length : total,
+        complete,
+        error: complete ? null : "VideoSDK sent an empty page",
+      };
+    }
+    if (byId.size === before) {
+      return { rows, total, complete: false, error: "VideoSDK sent the same records again" };
+    }
+    onProgress?.({ rows, total });
   }
+}
+
+export function listVideoSdkRecordings(config, options) {
+  return listAllPages(config, "recordings", normalizeSdkRecordingListItem, options);
+}
+
+export function listVideoSdkSessions(config, options) {
+  return listAllPages(config, "sessions", (row) => row, options);
+}
+
+/** How many records VideoSDK has, without downloading them. Null when it doesn't say. */
+export async function countVideoSdk(config, resource) {
+  const { total } = await fetchListPage(config, resource, { page: 1, perPage: 1 });
+  return total;
 }
 
 export async function getVideoSdkRecording(config, recordingId) {

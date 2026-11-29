@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { SearchBar } from "../../components/common/SearchBar.jsx";
 import { NAV_ITEMS } from "../../utils/navigation.js";
-import { listDashboardStats, listVideoSdkOverview } from "../../services/adminApi.js";
+import { listDashboardStats, countVideoSdkOverview } from "../../services/adminApi.js";
 import { useEnvironment } from "../../app/providers/EnvironmentProvider.jsx";
 import { useAuth } from "../../app/providers/AuthProvider.jsx";
 
@@ -96,7 +96,7 @@ export function DashboardPage() {
   const { session } = useAuth();
   const [navSearch, setNavSearch] = useState("");
   const [stats, setStats] = useState(null);
-  const [videoStats, setVideoStats] = useState({ recordings: [], sessions: [] });
+  const [videoStats, setVideoStats] = useState({ recordings: null, sessions: null });
   const [error, setError] = useState("");
   const [videoError, setVideoError] = useState("");
   const [loading, setLoading] = useState(true);
@@ -108,7 +108,7 @@ export function DashboardPage() {
     setVideoError("");
     const [dbResult, sdkResult] = await Promise.allSettled([
       listDashboardStats(config),
-      listVideoSdkOverview(config),
+      countVideoSdkOverview(config),
     ]);
     if (dbResult.status === "fulfilled") {
       setStats(dbResult.value);
@@ -119,7 +119,7 @@ export function DashboardPage() {
     if (sdkResult.status === "fulfilled") {
       setVideoStats(sdkResult.value);
     } else {
-      setVideoStats({ recordings: [], sessions: [] });
+      setVideoStats({ recordings: null, sessions: null });
       setVideoError(sdkResult.reason?.message || "Failed to load VideoSDK data");
     }
     setLoading(false);
@@ -132,8 +132,8 @@ export function DashboardPage() {
 
   const videoValues = useMemo(
     () => ({
-      sessions: videoStats.sessions?.length ?? 0,
-      recordings: videoStats.recordings?.length ?? 0,
+      sessions: videoStats.sessions,
+      recordings: videoStats.recordings,
     }),
     [videoStats]
   );
