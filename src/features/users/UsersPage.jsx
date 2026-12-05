@@ -1,6 +1,6 @@
 import { useNavigate } from "react-router-dom";
 import { ResourceCrudPage } from "../resources/ResourceCrudPage.jsx";
-import { TABLE_SEARCH_COLUMNS } from "../../services/adminApi.js";
+import { TABLE_SEARCH_COLUMNS, listProfileRowsWithPhone } from "../../services/adminApi.js";
 
 export function UsersPage() {
   const navigate = useNavigate();
@@ -9,12 +9,14 @@ export function UsersPage() {
     <ResourceCrudPage
       title="Profiles"
       tableName="profiles"
+      fetchRows={(config, _tableName, options) => listProfileRowsWithPhone(config, options)}
       hideTitle
       description="Browse users, open a profile for media and moderation, freeze creator access, or ban login."
-      compactColumns={["name", "email", "is_frozen", "created_at"]}
+      compactColumns={["name", "email", "phone", "is_frozen", "created_at"]}
       columnLabels={{
         name: "Name",
         email: "Email",
+        phone: "Phone",
         is_frozen: "Login",
         created_at: "Joined",
       }}
@@ -23,6 +25,7 @@ export function UsersPage() {
         { key: "id", label: "ID" },
         { key: "name", label: "Name" },
         { key: "email", label: "Email" },
+        { key: "phone", label: "Phone" },
         { key: "is_frozen", label: "Login" },
         { key: "avatar_url", label: "Avatar URL" },
         { key: "created_at", label: "Joined" },

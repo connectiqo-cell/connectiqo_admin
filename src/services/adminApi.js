@@ -141,6 +141,45 @@ export const PROFILE_COLUMNS =
   "id, role, name, email, avatar_url, created_at, is_frozen, fcm_token, username, deleted_at, app_build, app_platform";
 export const readableColumns = (tableName) => (tableName === "profiles" ? PROFILE_COLUMNS : "*");
 
+// 42883 = undefined function (Postgres); PGRST202 = function not in PostgREST schema cache.
+const isMissingFunction = (error) => error?.code === "42883" || error?.code === "PGRST202";
+
+/**
+ * Phone numbers by profile id, through the admin-only admin_get_profile_phones()
+ * (migration 20261205000000). Returns { phones: { id: phone|null }, available }.
+ * `available` is false until that migration is applied; pages then show phone as not set up.
+ */
+export async function fetchProfilePhones(config, ids) {
+  const unique = [...new Set((ids || []).filter(Boolean))];
+  if (!unique.length) return { phones: {}, available: true };
+  const supabase = getSupabaseClient(config);
+  const batches = [];
+  for (let i = 0; i < unique.length; i += 500) batches.push(unique.slice(i, i + 500));
+  const results = await Promise.all(batches.map((batch) => supabase.rpc("admin_get_profile_phones", { p_ids: batch })));
+  const phones = {};
+  for (const { data, error } of results) {
+    if (error) {
+      if (isMissingFunction(error)) return { phones: {}, available: false };
+      throw error;
+    }
+    (data || []).forEach((row) => {
+      phones[row.id] = row.phone ?? null;
+    });
+  }
+  return { phones, available: true };
+}
+
+/** Profile rows with each person's phone number added (or phone_unavailable when not set up). */
+export async function listProfileRowsWithPhone(config, options = {}) {
+  const result = await listTableRows(config, "profiles", options);
+  const { phones, available } = await fetchProfilePhones(config, result.rows.map((row) => row.id));
+  return {
+    ...result,
+    rows: result.rows.map((row) => ({ ...row, phone: available ? phones[row.id] ?? null : undefined })),
+    phoneAvailable: available,
+  };
+}
+
 export async function listTableRows(config, tableName, options = {}) {
   assertAllowedTable(tableName);
   // backward compat: plain number treated as limit
@@ -299,8 +338,14 @@ export async function getAdminProfileDetail(config, profileId) {
   if (profileRes.error) throw profileRes.error;
   if (!profileRes.data) return null;
 
+  // A phone that can't be read must not stop the rest of the profile from showing.
+  const phone = await fetchProfilePhones(config, [profileId]).catch(() => ({ phones: {}, available: false }));
+
   return {
-    profile: profileRes.data,
+    profile: {
+      ...profileRes.data,
+      phone: phone.available ? phone.phones[profileId] ?? null : undefined,
+    },
     mentor: mentorRes.error ? null : mentorRes.data || null,
     learner: learnerRes.error ? null : learnerRes.data || null,
     stats: {

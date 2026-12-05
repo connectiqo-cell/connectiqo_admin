@@ -16,6 +16,7 @@ const anyProvider = read("20261031140000_email_smtp_any_provider.sql");
 const brandEmails = read("20261031150000_brand_email_triggers.sql");
 const dailyLimit = read("20261101000000_email_daily_limit_old_accounts.sql");
 const missingPhone = read("20261128160000_missing_fields_phone.sql");
+const adminPhones = read("20261205000000_admin_profile_phones.sql");
 const saumya = read("20261025020000_emails_follow_account_status.sql");
 // Only can_email_user() from that migration; the rest drops columns not stubbed here.
 const canEmailUser = saumya.slice(
@@ -806,6 +807,34 @@ test("the missing-fields list names the phone number, so it matches the 11-facto
   assert.equal((await missing()).length, 11, "11 factors, all missing for an empty profile");
 });
 
+test("only an admin can read phone numbers, and only for the ids asked for", async () => {
+  await db.exec(adminPhones);
+  const withPhone = await creator();
+  const blank = await creator();
+  const other = await creator();
+  await q(`update profiles set phone = $2 where id = $1`, [withPhone, " 9876543210 "]);
+  await q(`update profiles set phone = '   ' where id = $1`, [blank]);
+  await q(`update profiles set phone = '9000000000' where id = $1`, [other]);
+  const ask = `select * from admin_get_profile_phones(array['${withPhone}', '${blank}']::uuid[]) order by phone`;
+
+  await db.exec(`set test.is_admin = 'false'`);
+  await assert.rejects(() => q(ask), /not authorized/);
+  await db.exec(`set test.is_admin = 'true'`);
+  const rows = await q(ask);
+  assert.deepEqual(rows.map((row) => [row.id, row.phone]), [[withPhone, "9876543210"], [blank, null]]);
+  assert.deepEqual(await q(`select * from admin_get_profile_phones(null)`), []);
+  await assert.rejects(
+    () => q(`select * from admin_get_profile_phones(array_fill('${other}'::uuid, array[501]))`),
+    /at most 500/
+  );
+
+  // A signed-in admin may call it; a signed-out visitor may not.
+  const calls = await asRole("authenticated", { call: ask });
+  assert.equal(calls.call, "allowed");
+  assert.equal((await asRole("anon", { call: ask })).call, "denied");
+  await db.exec(`set test.is_admin = 'false'`);
+});
+
 test("the migrations are safe to run twice", async () => {
   await db.exec(migration);
   await db.exec(sendingMode);
@@ -815,4 +844,6 @@ test("the migrations are safe to run twice", async () => {
   await db.exec(brandEmails);
   await db.exec(dailyLimit);
   await db.exec(missingPhone);
+  await db.exec(adminPhones);
+  await db.exec(adminPhones);
 });

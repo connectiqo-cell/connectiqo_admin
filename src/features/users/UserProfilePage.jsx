@@ -420,6 +420,10 @@ export function UserProfilePage() {
                   <Field label="User ID" value={profile.id} mono />
                   <Field label="Username" value={profile.username ? `@${profile.username}` : null} />
                   <Field label="Email" value={profile.email} />
+                  <Field
+                    label="Phone"
+                    value={profile.phone === undefined ? "Not available yet (database update needed)" : profile.phone || "Not added"}
+                  />
                   <Field label="Created" value={fmtDate(profile.created_at)} />
                   <Field label="Login banned" value={Boolean(profile.is_frozen)} />
                   <Field label="Creator frozen" value={mentorFrozen} />
