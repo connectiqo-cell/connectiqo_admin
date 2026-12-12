@@ -23,6 +23,8 @@ export async function listKamUsers(config) {
  * Invites a new KAM by email via the invite-kam Edge Function (service-role
  * only — auth.admin.inviteUserByEmail isn't reachable with the anon key).
  * The function verifies the caller is an admin itself before doing anything.
+ * If the email already has an account, that account is made a KAM instead and
+ * the result has existing_account: true (no email is sent).
  */
 export async function inviteKamUser(config, { email, name }) {
   const supabase = getSupabaseClient(config);

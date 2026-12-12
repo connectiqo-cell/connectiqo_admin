@@ -77,7 +77,11 @@ function InviteKamModal({ open, onClose, onInvited }) {
                 onChange={(e) => setEmail(e.target.value)}
                 placeholder="kam@example.com"
               />
-              <div className="form-text">They'll get an email with a link to set a password and sign in at kam.connectiqo.com.</div>
+              <div className="form-text">
+                New email: they get an email with a link to set a password and sign in at kam.connectiqo.com.
+                Email that already has an account (a creator or company): that account becomes a KAM, and they
+                sign in at kam.connectiqo.com with their current password. No email is sent.
+              </div>
             </div>
           </fieldset>
           <div className="modal-footer">
@@ -118,7 +122,11 @@ function KamUsersSection() {
   const handleInvite = async ({ email, name }) => {
     const created = await inviteKamUser(config, { email, name });
     addLog({ action: "CREATE", entity: "kam_users", environment, payload: created });
-    addToast(`Invite sent to ${email}`);
+    addToast(
+      created?.existing_account
+        ? "Existing account added as KAM. They sign in at kam.connectiqo.com with their current password."
+        : `Invite sent to ${email}`
+    );
     setInviteOpen(false);
     await load();
   };

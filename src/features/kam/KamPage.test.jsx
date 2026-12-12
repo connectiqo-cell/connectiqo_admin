@@ -67,6 +67,34 @@ describe("KamPage", () => {
     expect(within(await rowOf("Cleo")).getByRole("combobox").value).toBe("");
   });
 
+  it.each([
+    [{ id: "k9", existing_account: true }, /Existing account added as KAM.*current password/],
+    [{ id: "k9", existing_account: false }, /Invite sent to ram@x\.co/],
+  ])("says whether an invite went out or an existing account was added", async (result, message) => {
+    api.inviteKamUser.mockResolvedValue(result);
+    render(<KamPage />);
+    await rowOf("Acme");
+    fireEvent.click(screen.getByRole("button", { name: "+ Invite KAM" }));
+    const dialog = await screen.findByRole("dialog");
+    fireEvent.change(within(dialog).getByPlaceholderText(/Priya Sharma/), { target: { value: "Ram" } });
+    fireEvent.change(within(dialog).getByPlaceholderText("kam@example.com"), { target: { value: "ram@x.co" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Send Invite" }));
+    await waitFor(() => expect(addToast).toHaveBeenCalledWith(expect.stringMatching(message)));
+    expect(api.inviteKamUser).toHaveBeenCalledWith({}, { email: "ram@x.co", name: "Ram" });
+  });
+
+  it("shows why an invite failed, such as an account that is already a KAM", async () => {
+    api.inviteKamUser.mockRejectedValue(new Error("This account is already a KAM."));
+    render(<KamPage />);
+    await rowOf("Acme");
+    fireEvent.click(screen.getByRole("button", { name: "+ Invite KAM" }));
+    const dialog = await screen.findByRole("dialog");
+    fireEvent.change(within(dialog).getByPlaceholderText(/Priya Sharma/), { target: { value: "Ram" } });
+    fireEvent.change(within(dialog).getByPlaceholderText("kam@example.com"), { target: { value: "ram@x.co" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Send Invite" }));
+    expect(await within(dialog).findByText("This account is already a KAM.")).toBeTruthy();
+  });
+
   it("assigns a company, and says what deactivating does", async () => {
     render(<KamPage />);
     fireEvent.change(within(await rowOf("Cleo")).getByRole("combobox"), { target: { value: "k1" } });

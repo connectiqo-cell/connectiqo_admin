@@ -1,4 +1,4 @@
-// Invites a new KAM (Key Account Manager) user by email.
+// Invites a new KAM (Key Account Manager) user by email, or makes an existing account a KAM.
 //
 // This can't be done with the anon key — auth.admin.inviteUserByEmail needs
 // the service-role key, which must never reach the browser. This function is
@@ -7,10 +7,15 @@
 // allowed to do this), then does the invite + kam_users insert with the
 // service-role client, which bypasses RLS entirely.
 //
+// New email: Supabase emails an invite link to set a password (201).
+// Email that already has an account (a creator or company, say): no email is sent; that account
+// is added as a KAM and signs in at the KAM site with its current password. The reply has
+// existing_account: true (200). Already a KAM: 409 with a clear message.
+//
 // Deploy: supabase functions deploy invite-kam --project-ref pkoaxfxejgaawtwnkhvk
 // Called from connectiqo-admin via supabase.functions.invoke("invite-kam", ...).
 
-import { createClient } from "jsr:@supabase/supabase-js@2";
+import { createClient, type SupabaseClient } from "jsr:@supabase/supabase-js@2";
 
 const CORS_HEADERS = {
   "Access-Control-Allow-Origin": "*",
@@ -22,6 +27,22 @@ function json(body: unknown, status = 200) {
     status,
     headers: { ...CORS_HEADERS, "Content-Type": "application/json" },
   });
+}
+
+const isAlreadyRegistered = (error: { code?: string; status?: number; message?: string }) =>
+  error.code === "email_exists" ||
+  error.code === "user_already_exists" ||
+  /already (been )?registered|already exists/i.test(error.message || "");
+
+/** The id of the account that already uses this email. Creates no session and sends nothing. */
+async function existingUserId(admin: SupabaseClient, email: string): Promise<string | null> {
+  const { data, error } = await admin.auth.admin.generateLink({ type: "magiclink", email });
+  if (error) return null;
+  return data?.user?.id ?? null;
+}
+
+async function addKamRow(admin: SupabaseClient, row: { id: string; name: string; email: string; created_by: string }) {
+  return await admin.from("kam_users").insert(row).select().single();
 }
 
 Deno.serve(async (req) => {
@@ -64,18 +85,37 @@ Deno.serve(async (req) => {
     data: { name },
     redirectTo: Deno.env.get("KAM_APP_URL") || "https://kam.connectiqo.com/accept-invite",
   });
-  if (inviteError) return json({ error: inviteError.message }, 400);
 
-  const { data: kamUser, error: insertError } = await admin
-    .from("kam_users")
-    .insert({
-      id: invited.user.id,
-      name,
-      email,
-      created_by: caller.user.id,
-    })
-    .select()
-    .single();
+  if (inviteError) {
+    if (!isAlreadyRegistered(inviteError)) return json({ error: inviteError.message }, 400);
+
+    // The email already has an account: make that account a KAM.
+    const userId = await existingUserId(admin, email);
+    if (!userId) return json({ error: "This email has an account, but it could not be looked up. Try again." }, 500);
+
+    const { data: current } = await admin.from("kam_users").select("id, active").eq("id", userId).maybeSingle();
+    if (current) {
+      return json(
+        {
+          error: current.active
+            ? "This account is already a KAM."
+            : "This account is already a KAM but is inactive. Use Activate in the KAM list.",
+        },
+        409,
+      );
+    }
+
+    const { data: kamUser, error: insertError } = await addKamRow(admin, { id: userId, name, email, created_by: caller.user.id });
+    if (insertError) return json({ error: `Could not add the account as a KAM: ${insertError.message}` }, 500);
+    return json({ ...kamUser, existing_account: true }, 200);
+  }
+
+  const { data: kamUser, error: insertError } = await addKamRow(admin, {
+    id: invited.user.id,
+    name,
+    email,
+    created_by: caller.user.id,
+  });
 
   if (insertError) {
     // The auth user now exists without a kam_users row — surface this clearly
@@ -86,5 +126,5 @@ Deno.serve(async (req) => {
     );
   }
 
-  return json(kamUser, 201);
+  return json({ ...kamUser, existing_account: false }, 201);
 });
