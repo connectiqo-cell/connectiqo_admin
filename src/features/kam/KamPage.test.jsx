@@ -42,21 +42,56 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 
-const rowOf = async (name) => (await screen.findByText(name, { selector: "td" })).closest("tr");
+// The company table is the one with the search box; the KAM table is the first one.
+const tables = async () => {
+  await screen.findByText("Acme");
+  return screen.getAllByRole("table");
+};
+const companyRow = async (name) => within((await tables())[1]).getByText(name).closest("tr");
+const kamRow = async (name) => within((await tables())[0]).getByText(name).closest("tr");
+const rowOf = companyRow;
 
 describe("KamPage", () => {
-  it("passes the loaded KAM list on instead of loading it again for the assignments", async () => {
+  it("loads the KAM list once and reuses it for the assignments", async () => {
     render(<KamPage />);
     await rowOf("Acme");
-    // Once for the KAM users card, once for the assignments card; the assignments reuse it.
-    expect(api.listKamUsers).toHaveBeenCalledTimes(2);
+    expect(api.listKamUsers).toHaveBeenCalledTimes(1);
     expect(api.listCompanyAssignments).toHaveBeenCalledWith({}, kams);
+  });
+
+  it("sums up the team: active KAMs, reviewed companies, pending reviews, direct companies", async () => {
+    render(<KamPage />);
+    await rowOf("Acme");
+    const card = (label) => screen.getByText(label, { selector: ".admin-kpi-label" }).closest(".admin-card");
+    expect(within(card("Active KAMs")).getByText("1")).toBeTruthy();
+    expect(within(card("Companies with review")).getByText("1")).toBeTruthy();
+    expect(within(card("Pending reviews")).getByText("2")).toBeTruthy();
+    // Bolt (inactive KAM) and Cleo (no KAM) both skip review.
+    expect(within(card("Direct to company")).getByText("2")).toBeTruthy();
+
+    const priya = await kamRow("Priya");
+    expect(within(priya).getByText("Active")).toBeTruthy();
+    expect(within(await kamRow("Ravi")).getByText("Inactive")).toBeTruthy();
+  });
+
+  it("filters and searches companies", async () => {
+    render(<KamPage />);
+    await rowOf("Acme");
+    fireEvent.click(screen.getByRole("button", { name: /No KAM/ }));
+    const companyTable = () => screen.getAllByRole("table")[1];
+    expect(within(companyTable()).queryByText("Acme")).toBeNull();
+    expect(within(companyTable()).getByText("Cleo")).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: /^All/ }));
+    fireEvent.change(screen.getByLabelText("Search companies"), { target: { value: "bol" } });
+    expect(within(companyTable()).getByText("Bolt")).toBeTruthy();
+    expect(within(companyTable()).queryByText("Acme")).toBeNull();
   });
 
   it("shows a deactivated KAM as inactive instead of as unassigned", async () => {
     render(<KamPage />);
     const bolt = await rowOf("Bolt");
-    expect(within(bolt).getByText("Inactive")).toBeTruthy();
+    expect(within(bolt).getByText("KAM inactive")).toBeTruthy();
     const select = within(bolt).getByRole("combobox");
     expect(select.value).toBe("k2");
     expect(within(select).getByRole("option", { name: "Ravi (inactive)" }).disabled).toBe(true);
@@ -74,7 +109,7 @@ describe("KamPage", () => {
     api.inviteKamUser.mockResolvedValue(result);
     render(<KamPage />);
     await rowOf("Acme");
-    fireEvent.click(screen.getByRole("button", { name: "+ Invite KAM" }));
+    fireEvent.click(screen.getByRole("button", { name: "Invite KAM" }));
     const dialog = await screen.findByRole("dialog");
     fireEvent.change(within(dialog).getByPlaceholderText(/Priya Sharma/), { target: { value: "Ram" } });
     fireEvent.change(within(dialog).getByPlaceholderText("kam@example.com"), { target: { value: "ram@x.co" } });
@@ -87,7 +122,7 @@ describe("KamPage", () => {
     api.inviteKamUser.mockRejectedValue(new Error("This account is already a KAM."));
     render(<KamPage />);
     await rowOf("Acme");
-    fireEvent.click(screen.getByRole("button", { name: "+ Invite KAM" }));
+    fireEvent.click(screen.getByRole("button", { name: "Invite KAM" }));
     const dialog = await screen.findByRole("dialog");
     fireEvent.change(within(dialog).getByPlaceholderText(/Priya Sharma/), { target: { value: "Ram" } });
     fireEvent.change(within(dialog).getByPlaceholderText("kam@example.com"), { target: { value: "ram@x.co" } });
@@ -95,15 +130,20 @@ describe("KamPage", () => {
     expect(await within(dialog).findByText("This account is already a KAM.")).toBeTruthy();
   });
 
-  it("assigns a company, and says what deactivating does", async () => {
+  it("assigns a company, and confirms before deactivating", async () => {
     render(<KamPage />);
     fireEvent.change(within(await rowOf("Cleo")).getByRole("combobox"), { target: { value: "k1" } });
     await waitFor(() =>
       expect(api.assignCompanyToKam).toHaveBeenCalledWith({}, { companyId: "c3", kamId: "k1", assignedBy: "admin-1" })
     );
 
-    const priya = (await screen.findAllByText("Priya", { selector: "td" }))[0].closest("tr");
-    fireEvent.click(within(priya).getByRole("button", { name: "Deactivate" }));
+    fireEvent.click(within(await kamRow("Priya")).getByRole("button", { name: "Deactivate" }));
+    // Asks first, and says what happens to the 2 waiting applications.
+    const confirm = await screen.findByRole("alertdialog");
+    expect(within(confirm).getByText(/2 applications waiting/)).toBeTruthy();
+    expect(api.setKamUserActive).not.toHaveBeenCalled();
+    fireEvent.click(within(confirm).getByRole("button", { name: "Deactivate" }));
+    await waitFor(() => expect(api.setKamUserActive).toHaveBeenCalledWith({}, "k1", false));
     await waitFor(() => expect(addToast).toHaveBeenCalledWith(expect.stringMatching(/went to the companies/)));
   });
 });

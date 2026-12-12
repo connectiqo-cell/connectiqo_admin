@@ -4,6 +4,8 @@ import { useEnvironment } from "../../app/providers/EnvironmentProvider.jsx";
 import { useToast } from "../../app/providers/ToastProvider.jsx";
 import { useAudit } from "../../app/providers/AuditProvider.jsx";
 import { useModalAnimation } from "../../hooks/useModalAnimation.js";
+import { ConfirmModal } from "../../components/common/ConfirmModal.jsx";
+import { SearchBar } from "../../components/common/SearchBar.jsx";
 import {
   assignCompanyToKam,
   inviteKamUser,
@@ -14,6 +16,101 @@ import {
 } from "../../services/kamApi.js";
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+const formatDate = (value) =>
+  value ? new Date(value).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" }) : "—";
+
+const initials = (text) =>
+  String(text || "?")
+    .trim()
+    .split(/\s+/)
+    .slice(0, 2)
+    .map((part) => part.charAt(0).toUpperCase())
+    .join("") || "?";
+
+const pendingFor = (companies, kamId) =>
+  companies.filter((c) => c.kamId === kamId).reduce((sum, c) => sum + c.pendingReviewCount, 0);
+
+function Icon({ name, className = "" }) {
+  return <span className={`material-icons ${className}`.trim()} aria-hidden="true">{name}</span>;
+}
+
+function Avatar({ text, square = false }) {
+  return (
+    <span className={`kam-avatar ${square ? "kam-avatar--square" : ""}`.trim()} aria-hidden="true">
+      {initials(text)}
+    </span>
+  );
+}
+
+function StatCard({ label, value, icon, tone = "accent", note }) {
+  return (
+    <div className="col-12 col-sm-6 col-xl-3">
+      <div className={`admin-card admin-kpi-panel dashboard-kpi-card h-100 payments-kpi payments-kpi--${tone}`}>
+        <div className="dashboard-kpi-head">
+          <div className="admin-kpi-label">{label}</div>
+          <span className="dashboard-kpi-chip"><Icon name={icon} /></span>
+        </div>
+        <div className="dashboard-kpi-value">{value}</div>
+        <small className="text-muted d-block">{note}</small>
+      </div>
+    </div>
+  );
+}
+
+function StatusPill({ tone, children, title }) {
+  return (
+    <span className={`kam-pill kam-pill--${tone}`} title={title}>
+      <span className="kam-pill__dot" aria-hidden="true" />
+      {children}
+    </span>
+  );
+}
+
+function PendingCount({ value }) {
+  return value > 0 ? <span className="kam-count">{value}</span> : <span className="text-muted">0</span>;
+}
+
+function SectionHeader({ icon, title, subtitle, children }) {
+  return (
+    <div className="d-flex flex-wrap align-items-start justify-content-between gap-3 mb-3">
+      <div className="d-flex align-items-start gap-3">
+        <span className="dashboard-kpi-chip"><Icon name={icon} /></span>
+        <div>
+          <h5 className="mb-1">{title}</h5>
+          <div className="text-muted small">{subtitle}</div>
+        </div>
+      </div>
+      {children ? <div className="d-flex flex-wrap align-items-center gap-2">{children}</div> : null}
+    </div>
+  );
+}
+
+function EmptyRow({ colSpan, icon, children }) {
+  return (
+    <tr>
+      <td colSpan={colSpan}>
+        <div className="table-empty">
+          <Icon name={icon} />
+          <div>{children}</div>
+        </div>
+      </td>
+    </tr>
+  );
+}
+
+function LoadingRow({ colSpan, label }) {
+  return (
+    <tr>
+      <td colSpan={colSpan}>
+        <div className="d-flex align-items-center justify-content-center gap-2 text-muted py-4">
+          <div className="spinner-border spinner-border-sm" role="status" />
+          <span>{label}</span>
+        </div>
+      </td>
+    </tr>
+  );
+}
 
 function InviteKamModal({ open, onClose, onInvited }) {
   const [email, setEmail] = useState("");
@@ -52,14 +149,15 @@ function InviteKamModal({ open, onClose, onInvited }) {
       <div className="modal-dialog modal-dialog-centered" role="document" ref={dialogRef}>
         <form className="modal-content" onSubmit={handleSubmit} noValidate>
           <div className="modal-header">
-            <h5 className="modal-title">Invite KAM</h5>
+            <h5 className="modal-title">Invite a KAM</h5>
             <button type="button" className="btn-close" onClick={onClose} disabled={saving} aria-label="Close" />
           </div>
           <fieldset className="modal-body d-grid gap-3" disabled={saving}>
             {error ? <div className="alert alert-danger py-2 mb-0">{error}</div> : null}
             <div>
-              <label className="form-label fw-semibold small" style={{ color: "var(--admin-muted)" }}>Name</label>
+              <label className="form-label fw-semibold small" htmlFor="kam-invite-name">Full name</label>
               <input
+                id="kam-invite-name"
                 type="text"
                 className="form-control"
                 value={name}
@@ -69,20 +167,26 @@ function InviteKamModal({ open, onClose, onInvited }) {
               />
             </div>
             <div>
-              <label className="form-label fw-semibold small" style={{ color: "var(--admin-muted)" }}>Email</label>
+              <label className="form-label fw-semibold small" htmlFor="kam-invite-email">Email</label>
               <input
+                id="kam-invite-email"
                 type="email"
                 className="form-control"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 placeholder="kam@example.com"
               />
-              <div className="form-text">
-                New email: they get an email with a link to set a password and sign in at kam.connectiqo.com.
-                Email that already has an account (a creator or company): that account becomes a KAM, and they
-                sign in at kam.connectiqo.com with their current password. No email is sent.
-              </div>
             </div>
+            <ul className="kam-invite-notes list-unstyled mb-0">
+              <li>
+                <Icon name="mail_outline" />
+                <span><strong>New email:</strong> they get an invite to set a password, then sign in at kam.connectiqo.com.</span>
+              </li>
+              <li>
+                <Icon name="person_outline" />
+                <span><strong>Existing account:</strong> it becomes a KAM straight away and signs in with its current password. No email is sent.</span>
+              </li>
+            </ul>
           </fieldset>
           <div className="modal-footer">
             <button type="button" className="btn btn-secondary" onClick={onClose} disabled={saving}>Cancel</button>
@@ -96,28 +200,251 @@ function InviteKamModal({ open, onClose, onInvited }) {
   );
 }
 
-function KamUsersSection() {
+function KamTeamSection({ kams, companies, loading, onInvite, onToggle, togglingId }) {
+  const companyCount = useMemo(() => {
+    const counts = {};
+    companies.forEach((c) => {
+      if (c.kamId) counts[c.kamId] = (counts[c.kamId] || 0) + 1;
+    });
+    return counts;
+  }, [companies]);
+
+  return (
+    <div className="admin-card p-3 p-md-4 mb-4">
+      <SectionHeader
+        icon="support_agent"
+        title="KAM team"
+        subtitle="Key Account Managers review creator applications before their companies see them."
+      >
+        <button className="btn btn-primary btn-sm d-inline-flex align-items-center gap-1" onClick={onInvite}>
+          <Icon name="person_add" className="fs-6" />
+          Invite KAM
+        </button>
+      </SectionHeader>
+
+      <div className="table-wrap">
+        <table className="table table-hover align-middle kam-table mb-0">
+          <thead>
+            <tr>
+              <th>KAM</th>
+              <th className="text-end">Companies</th>
+              <th className="text-end">Pending reviews</th>
+              <th>Status</th>
+              <th>Added</th>
+              <th className="text-end">Actions</th>
+            </tr>
+          </thead>
+          <tbody>
+            {loading && !kams.length ? (
+              <LoadingRow colSpan={6} label="Loading KAM team…" />
+            ) : kams.length ? (
+              kams.map((kam) => (
+                <tr key={kam.id}>
+                  <td>
+                    <div className="d-flex align-items-center gap-2">
+                      <Avatar text={kam.name || kam.email} />
+                      <div className="kam-person">
+                        <div className="kam-person__name">{kam.name}</div>
+                        <div className="kam-person__sub">{kam.email}</div>
+                      </div>
+                    </div>
+                  </td>
+                  <td className="text-end tabular">{companyCount[kam.id] || 0}</td>
+                  <td className="text-end tabular"><PendingCount value={pendingFor(companies, kam.id)} /></td>
+                  <td>
+                    {kam.active ? <StatusPill tone="success">Active</StatusPill> : <StatusPill tone="muted">Inactive</StatusPill>}
+                  </td>
+                  <td className="text-muted small text-nowrap">{formatDate(kam.created_at)}</td>
+                  <td className="text-end">
+                    <button
+                      className={`btn btn-sm ${kam.active ? "btn-outline-danger" : "btn-outline-success"}`}
+                      onClick={() => onToggle(kam)}
+                      disabled={togglingId === kam.id}
+                    >
+                      {kam.active ? "Deactivate" : "Activate"}
+                    </button>
+                  </td>
+                </tr>
+              ))
+            ) : (
+              <EmptyRow colSpan={6} icon="group_add">No KAMs yet. Invite one to start reviewing applications.</EmptyRow>
+            )}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}
+
+const FILTERS = [
+  ["all", "All"],
+  ["assigned", "With KAM"],
+  ["unassigned", "No KAM"],
+];
+
+function ReviewFlow({ company }) {
+  if (!company.kamId) {
+    return <StatusPill tone="info" title="Applications go straight to the company">Direct</StatusPill>;
+  }
+  if (!company.kamActive) {
+    return <StatusPill tone="warning" title="The KAM is inactive, so applications go straight to the company">KAM inactive</StatusPill>;
+  }
+  return <StatusPill tone="success" title="Applications wait for the KAM's review">KAM review</StatusPill>;
+}
+
+function CompaniesSection({ kams, companies, loading, onAssign, savingId }) {
+  const [query, setQuery] = useState("");
+  const [filter, setFilter] = useState("all");
+  const activeKams = useMemo(() => kams.filter((k) => k.active), [kams]);
+
+  const counts = useMemo(
+    () => ({
+      all: companies.length,
+      assigned: companies.filter((c) => c.kamId).length,
+      unassigned: companies.filter((c) => !c.kamId).length,
+    }),
+    [companies]
+  );
+
+  const visible = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return companies.filter((c) => {
+      if (filter === "assigned" && !c.kamId) return false;
+      if (filter === "unassigned" && c.kamId) return false;
+      if (!q) return true;
+      return [c.companyName, c.kamName].some((v) => String(v || "").toLowerCase().includes(q));
+    });
+  }, [companies, query, filter]);
+
+  return (
+    <div className="admin-card p-3 p-md-4">
+      <SectionHeader
+        icon="business"
+        title="Company assignments"
+        subtitle="Each company has at most one KAM. Companies without an active KAM get applications straight away."
+      />
+
+      <div className="d-flex flex-wrap align-items-center gap-2 mb-3">
+        <SearchBar
+          className="flex-grow-1"
+          size="sm"
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          placeholder="Search companies or KAMs…"
+          aria-label="Search companies"
+        />
+        <div className="kam-segmented" role="group" aria-label="Filter companies">
+          {FILTERS.map(([key, label]) => (
+            <button
+              key={key}
+              type="button"
+              className={`kam-segmented__item ${filter === key ? "is-active" : ""}`.trim()}
+              aria-pressed={filter === key}
+              onClick={() => setFilter(key)}
+            >
+              {label}
+              <span className="kam-segmented__count">{counts[key]}</span>
+            </button>
+          ))}
+        </div>
+      </div>
+
+      <div className="table-wrap">
+        <table className="table table-hover align-middle kam-table mb-0">
+          <thead>
+            <tr>
+              <th>Company</th>
+              <th>Review flow</th>
+              <th className="text-end">Pending reviews</th>
+              <th>Assigned</th>
+              <th style={{ width: 240 }}>KAM</th>
+            </tr>
+          </thead>
+          <tbody>
+            {loading && !companies.length ? (
+              <LoadingRow colSpan={5} label="Loading companies…" />
+            ) : visible.length ? (
+              visible.map((row) => (
+                <tr key={row.companyId}>
+                  <td>
+                    <div className="d-flex align-items-center gap-2">
+                      <Avatar text={row.companyName} square />
+                      <span className="kam-person__name">{row.companyName || "Unnamed company"}</span>
+                    </div>
+                  </td>
+                  <td><ReviewFlow company={row} /></td>
+                  <td className="text-end tabular"><PendingCount value={row.pendingReviewCount} /></td>
+                  <td className="text-muted small text-nowrap">{row.kamId ? formatDate(row.assignedAt) : "—"}</td>
+                  <td>
+                    <select
+                      className="form-select form-select-sm"
+                      value={row.kamId || ""}
+                      disabled={savingId === row.companyId}
+                      onChange={(e) => onAssign(row.companyId, e.target.value || null)}
+                      aria-label={`KAM for ${row.companyName}`}
+                    >
+                      <option value="">No KAM (direct)</option>
+                      {row.kamId && !row.kamActive ? (
+                        <option value={row.kamId} disabled>{row.kamName || "Unknown KAM"} (inactive)</option>
+                      ) : null}
+                      {activeKams.map((kam) => (
+                        <option key={kam.id} value={kam.id}>{kam.name}</option>
+                      ))}
+                    </select>
+                  </td>
+                </tr>
+              ))
+            ) : (
+              <EmptyRow colSpan={5} icon="search_off">
+                {companies.length ? "No companies match this search or filter." : "No companies yet."}
+              </EmptyRow>
+            )}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}
+
+export function KamPage() {
   const { config, environment } = useEnvironment();
+  const { session } = useAuth();
   const { addToast } = useToast();
   const { addLog } = useAudit();
 
-  const [rows, setRows] = useState([]);
+  const [kams, setKams] = useState([]);
+  const [companies, setCompanies] = useState([]);
   const [loading, setLoading] = useState(false);
   const [inviteOpen, setInviteOpen] = useState(false);
+  const [confirmKam, setConfirmKam] = useState(null);
   const [togglingId, setTogglingId] = useState(null);
+  const [savingId, setSavingId] = useState(null);
 
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      setRows(await listKamUsers(config));
+      const kamList = await listKamUsers(config);
+      const companyList = await listCompanyAssignments(config, kamList);
+      setKams(kamList);
+      setCompanies(companyList);
     } catch (err) {
-      addToast(err.message || "Failed to load KAM users", "error");
+      addToast(err.message || "Failed to load KAM data", "error");
     } finally {
       setLoading(false);
     }
   }, [config, addToast]);
 
   useEffect(() => { load(); }, [load]);
+
+  const stats = useMemo(() => {
+    const reviewed = companies.filter((c) => c.kamId && c.kamActive).length;
+    return {
+      activeKams: kams.filter((k) => k.active).length,
+      reviewed,
+      direct: companies.length - reviewed,
+      pending: companies.reduce((sum, c) => sum + c.pendingReviewCount, 0),
+    };
+  }, [kams, companies]);
 
   const handleInvite = async ({ email, name }) => {
     const created = await inviteKamUser(config, { email, name });
@@ -131,117 +458,29 @@ function KamUsersSection() {
     await load();
   };
 
-  const toggleActive = async (row) => {
-    if (togglingId) return;
-    setTogglingId(row.id);
+  const setActive = async (kam, active) => {
+    setTogglingId(kam.id);
     try {
-      const updated = await setKamUserActive(config, row.id, !row.active);
+      const updated = await setKamUserActive(config, kam.id, active);
       addLog({ action: "UPDATE", entity: "kam_users", environment, payload: updated });
       addToast(
-        row.active
-          ? `${row.name} deactivated. Applications waiting for their review went to the companies.`
-          : `${row.name} activated`
+        active
+          ? `${kam.name} activated`
+          : `${kam.name} deactivated. Applications waiting for their review went to the companies.`
       );
       await load();
     } catch (err) {
-      addToast(err.message || "Failed to update KAM user", "error");
+      addToast(err.message || "Failed to update KAM", "error");
     } finally {
       setTogglingId(null);
     }
   };
 
-  return (
-    <div className="admin-card p-3 p-md-4 mb-4">
-      <div className="d-flex flex-wrap align-items-start justify-content-between gap-3 mb-3">
-        <div>
-          <h5 className="mb-1">KAM Users</h5>
-          <div className="text-muted small">Key Account Managers who review creator applications before brands see them.</div>
-        </div>
-        <div className="d-flex gap-2">
-          <button className="btn btn-outline-primary btn-sm" onClick={load} disabled={loading}>Refresh</button>
-          <button className="btn btn-primary btn-sm" onClick={() => setInviteOpen(true)}>+ Invite KAM</button>
-        </div>
-      </div>
-
-      {loading ? (
-        <div className="d-flex align-items-center gap-2 text-muted py-3">
-          <div className="spinner-border spinner-border-sm" role="status" />
-          <span>Loading KAM users...</span>
-        </div>
-      ) : (
-        <div className="table-wrap">
-          <table className="table table-sm table-hover align-middle">
-            <thead>
-              <tr>
-                <th>Name</th>
-                <th>Email</th>
-                <th>Status</th>
-                <th>Invited</th>
-                <th style={{ width: 140 }}>Actions</th>
-              </tr>
-            </thead>
-            <tbody>
-              {rows.map((row) => (
-                <tr key={row.id}>
-                  <td className="fw-semibold">{row.name}</td>
-                  <td>{row.email}</td>
-                  <td>
-                    <span className={`badge ${row.active ? "bg-success" : "bg-secondary"}`}>
-                      {row.active ? "Active" : "Inactive"}
-                    </span>
-                  </td>
-                  <td className="text-muted small">{new Date(row.created_at).toLocaleDateString()}</td>
-                  <td>
-                    <button
-                      className={`btn btn-sm btn-outline-${row.active ? "warning" : "success"}`}
-                      onClick={() => toggleActive(row)}
-                      disabled={togglingId === row.id}
-                    >
-                      {row.active ? "Deactivate" : "Activate"}
-                    </button>
-                  </td>
-                </tr>
-              ))}
-              {!rows.length && (
-                <tr><td colSpan={5} className="text-muted text-center py-3">No KAM users yet.</td></tr>
-              )}
-            </tbody>
-          </table>
-        </div>
-      )}
-
-      <InviteKamModal open={inviteOpen} onClose={() => setInviteOpen(false)} onInvited={handleInvite} />
-    </div>
-  );
-}
-
-function CompanyAssignmentsSection() {
-  const { config, environment } = useEnvironment();
-  const { session } = useAuth();
-  const { addToast } = useToast();
-  const { addLog } = useAudit();
-
-  const [rows, setRows] = useState([]);
-  const [kamUsers, setKamUsers] = useState([]);
-  const [loading, setLoading] = useState(false);
-  const [savingId, setSavingId] = useState(null);
-
-  const activeKamUsers = useMemo(() => kamUsers.filter((k) => k.active), [kamUsers]);
-
-  const load = useCallback(async () => {
-    setLoading(true);
-    try {
-      const kams = await listKamUsers(config);
-      setRows(await listCompanyAssignments(config, kams));
-      setKamUsers(kams);
-    } catch (err) {
-      addToast(err.message || "Failed to load company assignments", "error");
-    } finally {
-      setLoading(false);
-    }
-  }, [config, addToast]);
-
-  useEffect(() => { load(); }, [load]);
+  const handleToggle = (kam) => {
+    if (togglingId) return;
+    if (kam.active) setConfirmKam(kam);
+    else setActive(kam, true);
+  };
 
   const handleAssign = async (companyId, kamId) => {
     setSavingId(companyId);
@@ -249,13 +488,9 @@ function CompanyAssignmentsSection() {
       if (!kamId) {
         await unassignCompany(config, companyId);
         addLog({ action: "DELETE", entity: "kam_company_assignments", environment, payload: { companyId } });
-        addToast("Company unassigned");
+        addToast("KAM removed. Applications now go straight to the company.");
       } else {
-        const updated = await assignCompanyToKam(config, {
-          companyId,
-          kamId,
-          assignedBy: session?.user?.id || null,
-        });
+        const updated = await assignCompanyToKam(config, { companyId, kamId, assignedBy: session?.user?.id || null });
         addLog({ action: "UPDATE", entity: "kam_company_assignments", environment, payload: updated });
         addToast("Company assigned");
       }
@@ -267,86 +502,52 @@ function CompanyAssignmentsSection() {
     }
   };
 
-  return (
-    <div className="admin-card p-3 p-md-4">
-      <div className="d-flex flex-wrap align-items-start justify-content-between gap-3 mb-3">
-        <div>
-          <h5 className="mb-1">Company Assignments</h5>
-          <div className="text-muted small">
-            Assign each company/brand to a KAM. A company has at most one KAM at a time. Companies without an
-            active KAM get applications straight away, with no review.
-          </div>
-        </div>
-        <button className="btn btn-outline-primary btn-sm" onClick={load} disabled={loading}>Refresh</button>
-      </div>
+  const confirmPending = confirmKam ? pendingFor(companies, confirmKam.id) : 0;
 
-      {loading ? (
-        <div className="d-flex align-items-center gap-2 text-muted py-3">
-          <div className="spinner-border spinner-border-sm" role="status" />
-          <span>Loading companies...</span>
-        </div>
-      ) : (
-        <div className="table-wrap">
-          <table className="table table-sm table-hover align-middle">
-            <thead>
-              <tr>
-                <th>Company</th>
-                <th>Assigned KAM</th>
-                <th>Pending reviews</th>
-                <th style={{ width: 240 }}>Reassign</th>
-              </tr>
-            </thead>
-            <tbody>
-              {rows.map((row) => (
-                <tr key={row.companyId}>
-                  <td className="fw-semibold">{row.companyName}</td>
-                  <td>
-                    {row.kamName || <span className="text-muted">Unassigned</span>}
-                    {row.kamName && !row.kamActive ? (
-                      <span className="badge bg-secondary ms-2" title="Applications go straight to the company">Inactive</span>
-                    ) : null}
-                  </td>
-                  <td>
-                    {row.pendingReviewCount > 0 ? (
-                      <span className="badge bg-warning text-dark">{row.pendingReviewCount} pending</span>
-                    ) : (
-                      <span className="text-muted small">0</span>
-                    )}
-                  </td>
-                  <td>
-                    <select
-                      className="form-select form-select-sm"
-                      value={row.kamId || ""}
-                      disabled={savingId === row.companyId}
-                      onChange={(e) => handleAssign(row.companyId, e.target.value || null)}
-                    >
-                      <option value="">— Unassigned —</option>
-                      {row.kamId && !row.kamActive ? (
-                        <option value={row.kamId} disabled>{row.kamName || "Unknown KAM"} (inactive)</option>
-                      ) : null}
-                      {activeKamUsers.map((kam) => (
-                        <option key={kam.id} value={kam.id}>{kam.name}</option>
-                      ))}
-                    </select>
-                  </td>
-                </tr>
-              ))}
-              {!rows.length && (
-                <tr><td colSpan={4} className="text-muted text-center py-3">No companies found.</td></tr>
-              )}
-            </tbody>
-          </table>
-        </div>
-      )}
-    </div>
-  );
-}
-
-export function KamPage() {
   return (
     <div>
-      <KamUsersSection />
-      <CompanyAssignmentsSection />
+      <div className="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
+        <p className="text-muted small mb-0">Who reviews creator applications for each company, and what is waiting for review.</p>
+        <button className="btn btn-outline-primary btn-sm d-inline-flex align-items-center gap-1" onClick={load} disabled={loading}>
+          <Icon name="refresh" className={`fs-6 ${loading ? "kam-spin" : ""}`} />
+          Refresh
+        </button>
+      </div>
+
+      <div className="row g-3 mb-4">
+        <StatCard label="Active KAMs" value={stats.activeKams} icon="support_agent" note={`${kams.length} in total`} />
+        <StatCard label="Companies with review" value={stats.reviewed} icon="verified_user" tone="success" note={`of ${companies.length} companies`} />
+        <StatCard label="Pending reviews" value={stats.pending} icon="pending_actions" tone="warning" note="Waiting for a KAM" />
+        <StatCard label="Direct to company" value={stats.direct} icon="bolt" tone="info" note="No active KAM, so no review" />
+      </div>
+
+      <KamTeamSection
+        kams={kams}
+        companies={companies}
+        loading={loading}
+        onInvite={() => setInviteOpen(true)}
+        onToggle={handleToggle}
+        togglingId={togglingId}
+      />
+      <CompaniesSection kams={kams} companies={companies} loading={loading} onAssign={handleAssign} savingId={savingId} />
+
+      <InviteKamModal open={inviteOpen} onClose={() => setInviteOpen(false)} onInvited={handleInvite} />
+      <ConfirmModal
+        open={Boolean(confirmKam)}
+        title={`Deactivate ${confirmKam?.name || "KAM"}?`}
+        body={
+          confirmPending > 0
+            ? `${confirmPending} application${confirmPending === 1 ? "" : "s"} waiting for their review will go straight to the companies, and they can no longer sign in to the KAM site.`
+            : "Applications for their companies will go straight to the companies, and they can no longer sign in to the KAM site."
+        }
+        confirmText="Deactivate"
+        onCancel={() => setConfirmKam(null)}
+        onConfirm={async () => {
+          const kam = confirmKam;
+          setConfirmKam(null);
+          await setActive(kam, false);
+        }}
+      />
     </div>
   );
 }
