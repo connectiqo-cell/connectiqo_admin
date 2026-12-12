@@ -52,6 +52,7 @@ const RecordingsPage = page(() => import("../../features/recordings/RecordingsPa
 const AuditLogPage = page(() => import("../../features/audit/AuditLogPage.jsx"), "AuditLogPage");
 const EmailTriggersPage = page(() => import("../../features/emailTriggers/EmailTriggersPage.jsx"), "EmailTriggersPage");
 const AppUpdatePage = page(() => import("../../features/appConfig/AppUpdatePage.jsx"), "AppUpdatePage");
+const KamPage = page(() => import("../../features/kam/KamPage.jsx"), "KamPage");
 
 function FullPageLoader({ label }) {
   return (
@@ -97,6 +98,7 @@ export function AppRouter() {
         <Route path="users/:userId" element={<UserProfilePage />} />
         <Route path="reports" element={<ReportsPage />} />
         <Route path="bookings" element={<BookingsPage />} />
+        <Route path="kam" element={<KamPage />} />
         <Route path="payments" element={<PaymentsPage />} />
         <Route path="withdrawals" element={<WithdrawalsPage />} />
         <Route path="platform-fees" element={<PlatformFeesPage />} />

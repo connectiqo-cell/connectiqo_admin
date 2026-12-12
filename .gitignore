@@ -33,3 +33,9 @@ coverage
 *.njsproj
 *.sln
 *.sw?
+
+# Holds a Supabase access token
+.mcp.json
+
+# Supabase CLI local state
+supabase/.temp/

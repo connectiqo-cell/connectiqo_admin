@@ -11,6 +11,7 @@ export const NAV_GROUPS = [
       { to: "/users", label: "Profiles", icon: "people" },
       { to: "/reports", label: "Reports", icon: "flag" },
       { to: "/bookings", label: "Bookings", icon: "event" },
+      { to: "/kam", label: "KAM", icon: "support_agent" },
     ],
   },
   {
