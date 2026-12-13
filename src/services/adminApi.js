@@ -67,7 +67,7 @@ export const TABLE_SEARCH_COLUMNS = {
     uuid: ["id", "learner_id", "mentor_id", "slot_id", "original_booking_id"],
   },
   mentor_profiles: {
-    text: ["specialization", "category", "bio", "location", "kyc_status", "razorpay_account_status"],
+    text: ["specialization", "category", "bio", "location"],
     uuid: ["id"],
   },
   mentor_categories: {
@@ -144,15 +144,15 @@ export const PROFILE_COLUMNS =
   "id, role, name, email, avatar_url, created_at, is_frozen, fcm_token, username, deleted_at, app_build, app_platform";
 
 /**
- * Same deal as PROFILE_COLUMNS: bank_account, ifsc, upi_id and account_holder_name
- * are private (the web portal's 20261213000000_protect_mentor_payout_columns.sql
- * revoked SELECT on them for anon/authenticated, since they were readable by anyone
- * including logged-out requests). "*" on mentor_profiles now fails outright — use
- * admin_get_mentor_payout_details() (admin_mentor_payout_details migration) for
- * screens that actually need to show those 4 fields to an admin.
+ * Same deal as PROFILE_COLUMNS: the web portal's protect_mentor_payout_columns migration
+ * took SELECT away from anon/authenticated on 13 mentor_profiles columns, so "*" fails.
+ * These are the columns authenticated can still read. The locked ones come from admin-only
+ * functions: admin_get_mentor_payout_details() for bank_account, ifsc, upi_id and
+ * account_holder_name, and admin_get_mentor_private_columns() for KYC/Razorpay status and
+ * the email tracking fields.
  */
 export const MENTOR_PROFILE_COLUMNS =
-  "id, specialization, bio, experience_years, price_per_hour, rating, total_sessions, category, unlock_price, razorpay_account_id, kyc_status, razorpay_contact_id, razorpay_fund_account_id, cover_image_url, razorpay_account_status, location, website, linkedin_url, twitter_url, instagram_url, youtube_url, skills, x_url, mentor_frozen, mentor_frozen_until, mentor_freeze_reason, greeting_mail_sent, greeting_mail_sent_at, profile_completeness, open_slots_mail_count, last_open_slots_mail_at";
+  "id, specialization, bio, experience_years, price_per_hour, rating, total_sessions, category, unlock_price, cover_image_url, location, website, linkedin_url, twitter_url, instagram_url, youtube_url, skills, x_url, mentor_frozen, mentor_frozen_until, mentor_freeze_reason, profile_completeness";
 
 export const readableColumns = (tableName) =>
   tableName === "profiles" ? PROFILE_COLUMNS : tableName === "mentor_profiles" ? MENTOR_PROFILE_COLUMNS : "*";
@@ -354,15 +354,20 @@ export async function getAdminProfileDetail(config, profileId) {
   if (profileRes.error) throw profileRes.error;
   if (!profileRes.data) return null;
 
-  // A phone that can't be read must not stop the rest of the profile from showing.
-  const phone = await fetchProfilePhones(config, [profileId]).catch(() => ({ phones: {}, available: false }));
+  // A phone or private mentor field that can't be read must not stop the rest of the profile from showing.
+  const [phone, mentorPrivate] = await Promise.all([
+    fetchProfilePhones(config, [profileId]).catch(() => ({ phones: {}, available: false })),
+    mentorRes.data
+      ? fetchMentorPrivateColumns(config, [profileId]).catch(() => ({ details: {}, available: false }))
+      : { details: {}, available: false },
+  ]);
 
   return {
     profile: {
       ...profileRes.data,
       phone: phone.available ? phone.phones[profileId] ?? null : undefined,
     },
-    mentor: mentorRes.error ? null : mentorRes.data || null,
+    mentor: mentorRes.error || !mentorRes.data ? null : { ...mentorRes.data, ...mentorPrivate.details[profileId] },
     learner: learnerRes.error ? null : learnerRes.data || null,
     stats: {
       videos: videoCount,
@@ -814,6 +819,36 @@ export async function fetchMentorPayoutDetails(config, ids) {
   return { details, available: true };
 }
 
+/**
+ * KYC/Razorpay status and email tracking fields by mentor id, through the admin-only
+ * admin_get_mentor_private_columns() (admin_mentor_private_columns migration).
+ * ids = null asks for every mentor. available: false until that migration is applied.
+ */
+export async function fetchMentorPrivateColumns(config, ids = null) {
+  const supabase = getSupabaseClient(config);
+  let batches = [null];
+  if (ids) {
+    const unique = [...new Set(ids.filter(Boolean))];
+    if (!unique.length) return { details: {}, available: true };
+    batches = [];
+    for (let i = 0; i < unique.length; i += 500) batches.push(unique.slice(i, i + 500));
+  }
+  const results = await Promise.all(
+    batches.map((batch) => supabase.rpc("admin_get_mentor_private_columns", { p_ids: batch })),
+  );
+  const details = {};
+  for (const { data, error } of results) {
+    if (error) {
+      if (isMissingFunction(error)) return { details: {}, available: false };
+      throw error;
+    }
+    (data || []).forEach(({ id, ...rest }) => {
+      details[id] = rest;
+    });
+  }
+  return { details, available: true };
+}
+
 /** Withdrawal request rows enriched with mentor name/email and current wallet balance. */
 export async function listWithdrawalRequestRows(config, options = {}) {
   if (typeof options === "number") options = { limit: options };
@@ -866,7 +901,7 @@ export async function saveAppConfig(config, entries) {
 export async function createTableRow(config, tableName, payload) {
   assertAllowedTable(tableName);
   const supabase = getSupabaseClient(config);
-  const { data, error } = await supabase.from(tableName).insert(payload).select();
+  const { data, error } = await supabase.from(tableName).insert(payload).select(readableColumns(tableName));
   if (error) throw error;
   return data?.[0] ?? null;
 }
@@ -878,7 +913,8 @@ export async function updateTableRow(config, tableName, id, payload) {
     .from(tableName)
     .update(payload)
     .eq("id", id)
-    .select();
+    // Reading back "*" fails on tables with locked columns (profiles, mentor_profiles).
+    .select(readableColumns(tableName));
   if (error) throw error;
   return data?.[0] ?? null;
 }
@@ -1106,15 +1142,30 @@ export async function updateMinWithdrawal(config, amount, operator) {
  */
 export async function listCreatorEmailTracking(config) {
   const supabase = getSupabaseClient(config);
-  const { data, error } = await supabase
-    .from("mentor_profiles")
-    .select(
-      "id, greeting_mail_sent, greeting_mail_sent_at, profile_completeness, open_slots_mail_count, last_open_slots_mail_at, " +
-        "mentor_frozen, mentor_frozen_until, mentor_freeze_reason"
-    );
+  // The email tracking fields are locked on mentor_profiles; they come from the admin-only function.
+  const [{ data, error }, tracking] = await Promise.all([
+    supabase
+      .from("mentor_profiles")
+      .select("id, profile_completeness, mentor_frozen, mentor_frozen_until, mentor_freeze_reason"),
+    fetchMentorPrivateColumns(config, null),
+  ]);
   if (error) throw error;
+  if (!tracking.available) {
+    throw new Error(
+      "Creator email tracking needs the admin_mentor_private_columns migration. Run it in the Supabase SQL editor, then retry."
+    );
+  }
 
-  const rows = data || [];
+  const rows = (data || []).map((row) => {
+    const t = tracking.details[row.id] || {};
+    return {
+      ...row,
+      greeting_mail_sent: Boolean(t.greeting_mail_sent),
+      greeting_mail_sent_at: t.greeting_mail_sent_at ?? null,
+      open_slots_mail_count: t.open_slots_mail_count ?? 0,
+      last_open_slots_mail_at: t.last_open_slots_mail_at ?? null,
+    };
+  });
   const ids = rows.map((row) => row.id);
   const { data: profiles, error: profileError } = ids.length
     ? await supabase.from("profiles").select("id, name, email, is_frozen, deleted_at").in("id", ids)
