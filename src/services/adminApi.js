@@ -52,7 +52,10 @@ export const ALLOWED_TABLES = new Set([
  * `text`: text columns matched with case-insensitive "contains" (ilike).
  * `uuid`: uuid columns matched exactly when the search box holds a full UUID.
  * Only these may be used: ilike on uuid/date/numeric columns makes Postgres error.
- * Secrets/tokens (razorpay_signature, fcm_token, bank_account) are deliberately left out.
+ * Secrets/tokens (razorpay_signature, fcm_token, bank_account, ifsc, upi_id,
+ * account_holder_name) are deliberately left out — upi_id and account_holder_name
+ * were removed here once the DB stopped granting SELECT on them to authenticated
+ * (see MENTOR_PROFILE_COLUMNS below); searching by them would now error.
  */
 export const TABLE_SEARCH_COLUMNS = {
   profiles: {
@@ -64,7 +67,7 @@ export const TABLE_SEARCH_COLUMNS = {
     uuid: ["id", "learner_id", "mentor_id", "slot_id", "original_booking_id"],
   },
   mentor_profiles: {
-    text: ["specialization", "category", "bio", "location", "kyc_status", "upi_id", "account_holder_name", "razorpay_account_status"],
+    text: ["specialization", "category", "bio", "location", "kyc_status", "razorpay_account_status"],
     uuid: ["id"],
   },
   mentor_categories: {
@@ -139,7 +142,20 @@ function assertAllowedTable(tableName) {
  */
 export const PROFILE_COLUMNS =
   "id, role, name, email, avatar_url, created_at, is_frozen, fcm_token, username, deleted_at, app_build, app_platform";
-export const readableColumns = (tableName) => (tableName === "profiles" ? PROFILE_COLUMNS : "*");
+
+/**
+ * Same deal as PROFILE_COLUMNS: bank_account, ifsc, upi_id and account_holder_name
+ * are private (the web portal's 20261213000000_protect_mentor_payout_columns.sql
+ * revoked SELECT on them for anon/authenticated, since they were readable by anyone
+ * including logged-out requests). "*" on mentor_profiles now fails outright — use
+ * admin_get_mentor_payout_details() (admin_mentor_payout_details migration) for
+ * screens that actually need to show those 4 fields to an admin.
+ */
+export const MENTOR_PROFILE_COLUMNS =
+  "id, specialization, bio, experience_years, price_per_hour, rating, total_sessions, category, unlock_price, razorpay_account_id, kyc_status, razorpay_contact_id, razorpay_fund_account_id, cover_image_url, razorpay_account_status, location, website, linkedin_url, twitter_url, instagram_url, youtube_url, skills, x_url, mentor_frozen, mentor_frozen_until, mentor_freeze_reason, greeting_mail_sent, greeting_mail_sent_at, profile_completeness, open_slots_mail_count, last_open_slots_mail_at";
+
+export const readableColumns = (tableName) =>
+  tableName === "profiles" ? PROFILE_COLUMNS : tableName === "mentor_profiles" ? MENTOR_PROFILE_COLUMNS : "*";
 
 // 42883 = undefined function (Postgres); PGRST202 = function not in PostgREST schema cache.
 const isMissingFunction = (error) => error?.code === "42883" || error?.code === "PGRST202";
@@ -323,7 +339,7 @@ export async function getAdminProfileDetail(config, profileId) {
     unlockOwnedCount,
   ] = await Promise.all([
     supabase.from("profiles").select(PROFILE_COLUMNS).eq("id", profileId).maybeSingle(),
-    supabase.from("mentor_profiles").select("*").eq("id", profileId).maybeSingle(),
+    supabase.from("mentor_profiles").select(MENTOR_PROFILE_COLUMNS).eq("id", profileId).maybeSingle(),
     supabase.from("learner_profiles").select("*").eq("id", profileId).maybeSingle(),
     countExact(supabase, "mentor_videos", "mentor_id", profileId),
     countExact(supabase, "bookings", "mentor_id", profileId),
@@ -770,6 +786,34 @@ export async function setTrendingHidden(config, mentorId, hidden) {
   });
 }
 
+/**
+ * Payout details (account holder name, bank account, ifsc, upi id) by mentor id,
+ * through the admin-only admin_get_mentor_payout_details() (admin_mentor_payout_details
+ * migration) — same shape as fetchProfilePhones above. mentor_profiles no longer grants
+ * SELECT on these 4 columns to authenticated, so they can't be read directly anymore.
+ */
+export async function fetchMentorPayoutDetails(config, ids) {
+  const unique = [...new Set((ids || []).filter(Boolean))];
+  if (!unique.length) return { details: {}, available: true };
+  const supabase = getSupabaseClient(config);
+  const batches = [];
+  for (let i = 0; i < unique.length; i += 500) batches.push(unique.slice(i, i + 500));
+  const results = await Promise.all(
+    batches.map((batch) => supabase.rpc("admin_get_mentor_payout_details", { p_ids: batch })),
+  );
+  const details = {};
+  for (const { data, error } of results) {
+    if (error) {
+      if (isMissingFunction(error)) return { details: {}, available: false };
+      throw error;
+    }
+    (data || []).forEach((row) => {
+      details[row.id] = row;
+    });
+  }
+  return { details, available: true };
+}
+
 /** Withdrawal request rows enriched with mentor name/email and current wallet balance. */
 export async function listWithdrawalRequestRows(config, options = {}) {
   if (typeof options === "number") options = { limit: options };
@@ -787,11 +831,10 @@ export async function listWithdrawalRequestRows(config, options = {}) {
   const walletById = Object.fromEntries((wallets || []).map((wallet) => [wallet.id, wallet]));
 
   // The name on the bank account, so the operator can check it before paying.
-  const { data: payoutProfiles, error: payoutError } = mentorIds.length
-    ? await supabase.from("mentor_profiles").select("id, account_holder_name").in("id", mentorIds)
-    : { data: [], error: null };
-  if (payoutError) throw payoutError;
-  const holderById = Object.fromEntries((payoutProfiles || []).map((profile) => [profile.id, profile.account_holder_name]));
+  const { details: payoutById } = await fetchMentorPayoutDetails(config, mentorIds).catch(() => ({ details: {} }));
+  const holderById = Object.fromEntries(
+    Object.entries(payoutById).map(([id, detail]) => [id, detail.account_holder_name]),
+  );
 
   const enriched = rows.map((row) => ({
     ...row,
