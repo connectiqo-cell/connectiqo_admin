@@ -45,14 +45,14 @@ function Avatar({ text, square = false }) {
 
 function StatCard({ label, value, icon, tone = "accent", note }) {
   return (
-    <div className="col-12 col-sm-6 col-xl-3">
+    <div className="col-6 col-xl-3">
       <div className={`admin-card admin-kpi-panel dashboard-kpi-card h-100 payments-kpi payments-kpi--${tone}`}>
         <div className="dashboard-kpi-head">
           <div className="admin-kpi-label">{label}</div>
           <span className="dashboard-kpi-chip"><Icon name={icon} /></span>
         </div>
         <div className="dashboard-kpi-value">{value}</div>
-        <small className="text-muted d-block">{note}</small>
+        <small className="text-muted d-block kam-stat-note">{note}</small>
       </div>
     </div>
   );
@@ -73,7 +73,7 @@ function PendingCount({ value }) {
 
 function SectionHeader({ icon, title, subtitle, children }) {
   return (
-    <div className="d-flex flex-wrap align-items-start justify-content-between gap-3 mb-3">
+    <div className="d-flex flex-wrap align-items-start justify-content-between gap-3 mb-3 kam-section-head">
       <div className="d-flex align-items-start gap-3">
         <span className="dashboard-kpi-chip"><Icon name={icon} /></span>
         <div>
@@ -81,7 +81,7 @@ function SectionHeader({ icon, title, subtitle, children }) {
           <div className="text-muted small">{subtitle}</div>
         </div>
       </div>
-      {children ? <div className="d-flex flex-wrap align-items-center gap-2">{children}</div> : null}
+      {children ? <div className="d-flex flex-wrap align-items-center gap-2 kam-section-actions">{children}</div> : null}
     </div>
   );
 }
@@ -223,7 +223,7 @@ function KamTeamSection({ kams, companies, loading, onInvite, onToggle, toggling
       </SectionHeader>
 
       <div className="table-wrap">
-        <table className="table table-hover align-middle kam-table mb-0">
+        <table className="table table-hover align-middle kam-table kam-table--stack mb-0">
           <thead>
             <tr>
               <th>KAM</th>
@@ -240,7 +240,7 @@ function KamTeamSection({ kams, companies, loading, onInvite, onToggle, toggling
             ) : kams.length ? (
               kams.map((kam) => (
                 <tr key={kam.id}>
-                  <td>
+                  <td className="kam-cell--title">
                     <div className="d-flex align-items-center gap-2">
                       <Avatar text={kam.name || kam.email} />
                       <div className="kam-person">
@@ -249,13 +249,13 @@ function KamTeamSection({ kams, companies, loading, onInvite, onToggle, toggling
                       </div>
                     </div>
                   </td>
-                  <td className="text-end tabular">{companyCount[kam.id] || 0}</td>
-                  <td className="text-end tabular"><PendingCount value={pendingFor(companies, kam.id)} /></td>
-                  <td>
+                  <td className="text-end tabular" data-label="Companies">{companyCount[kam.id] || 0}</td>
+                  <td className="text-end tabular" data-label="Pending reviews"><PendingCount value={pendingFor(companies, kam.id)} /></td>
+                  <td data-label="Status">
                     {kam.active ? <StatusPill tone="success">Active</StatusPill> : <StatusPill tone="muted">Inactive</StatusPill>}
                   </td>
-                  <td className="text-muted small text-nowrap">{formatDate(kam.created_at)}</td>
-                  <td className="text-end">
+                  <td className="text-muted small text-nowrap" data-label="Added">{formatDate(kam.created_at)}</td>
+                  <td className="text-end kam-cell--action">
                     <button
                       className={`btn btn-sm ${kam.active ? "btn-outline-danger" : "btn-outline-success"}`}
                       onClick={() => onToggle(kam)}
@@ -326,7 +326,7 @@ function CompaniesSection({ kams, companies, loading, onAssign, savingId }) {
 
       <div className="d-flex flex-wrap align-items-center gap-2 mb-3">
         <SearchBar
-          className="flex-grow-1"
+          className="flex-grow-1 kam-search"
           size="sm"
           value={query}
           onChange={(e) => setQuery(e.target.value)}
@@ -350,7 +350,7 @@ function CompaniesSection({ kams, companies, loading, onAssign, savingId }) {
       </div>
 
       <div className="table-wrap">
-        <table className="table table-hover align-middle kam-table mb-0">
+        <table className="table table-hover align-middle kam-table kam-table--stack mb-0">
           <thead>
             <tr>
               <th>Company</th>
@@ -366,16 +366,16 @@ function CompaniesSection({ kams, companies, loading, onAssign, savingId }) {
             ) : visible.length ? (
               visible.map((row) => (
                 <tr key={row.companyId}>
-                  <td>
+                  <td className="kam-cell--title">
                     <div className="d-flex align-items-center gap-2">
                       <Avatar text={row.companyName} square />
                       <span className="kam-person__name">{row.companyName || "Unnamed company"}</span>
                     </div>
                   </td>
-                  <td><ReviewFlow company={row} /></td>
-                  <td className="text-end tabular"><PendingCount value={row.pendingReviewCount} /></td>
-                  <td className="text-muted small text-nowrap">{row.kamId ? formatDate(row.assignedAt) : "—"}</td>
-                  <td>
+                  <td data-label="Review flow"><ReviewFlow company={row} /></td>
+                  <td className="text-end tabular" data-label="Pending reviews"><PendingCount value={row.pendingReviewCount} /></td>
+                  <td className="text-muted small text-nowrap" data-label="Assigned">{row.kamId ? formatDate(row.assignedAt) : "—"}</td>
+                  <td className="kam-cell--action" data-label="KAM">
                     <select
                       className="form-select form-select-sm"
                       value={row.kamId || ""}
@@ -506,7 +506,7 @@ export function KamPage() {
 
   return (
     <div>
-      <div className="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
+      <div className="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3 kam-intro">
         <p className="text-muted small mb-0">Who reviews creator applications for each company, and what is waiting for review.</p>
         <button className="btn btn-outline-primary btn-sm d-inline-flex align-items-center gap-1" onClick={load} disabled={loading}>
           <Icon name="refresh" className={`fs-6 ${loading ? "kam-spin" : ""}`} />

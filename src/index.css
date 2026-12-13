@@ -2989,3 +2989,132 @@ body[data-theme="dark"] .kam-count {
 @keyframes kam-spin {
   to { transform: rotate(360deg); }
 }
+
+/* KAM page on tablets and phones */
+@media (max-width: 767.98px) {
+  .kam-table--stack thead {
+    display: none;
+  }
+
+  .kam-table--stack,
+  .kam-table--stack tbody,
+  .kam-table--stack tr,
+  .kam-table--stack td {
+    display: block;
+    width: 100%;
+  }
+
+  .kam-table--stack tbody tr {
+    margin-bottom: 0.75rem;
+    padding: 0.75rem 0.9rem;
+    border: 1px solid var(--admin-border);
+    border-radius: var(--admin-radius-sm);
+    background: var(--admin-surface);
+  }
+
+  .kam-table--stack tbody tr:last-child {
+    margin-bottom: 0;
+  }
+
+  .table-wrap:has(> .kam-table--stack) {
+    border: 0;
+    overflow: visible;
+  }
+
+  .kam-table--stack tbody td {
+    max-width: none;
+    overflow: visible;
+    white-space: normal;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+    padding: 0.35rem 0;
+    border: 0;
+    text-align: right;
+    background: transparent;
+  }
+
+  .kam-table--stack tbody td[data-label]::before {
+    content: attr(data-label);
+    flex-shrink: 0;
+    font-size: 0.72rem;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: var(--admin-muted);
+    text-align: left;
+  }
+
+  .kam-table--stack tbody td.kam-cell--title {
+    justify-content: flex-start;
+    text-align: left;
+    padding-bottom: 0.6rem;
+    margin-bottom: 0.25rem;
+    border-bottom: 1px solid var(--admin-border);
+  }
+
+  .kam-table--stack tbody td.kam-cell--action {
+    display: block;
+    padding-top: 0.6rem;
+  }
+
+  .kam-table--stack tbody td.kam-cell--action::before {
+    display: block;
+    margin-bottom: 0.35rem;
+  }
+
+  .kam-table--stack tbody td.kam-cell--action .btn,
+  .kam-table--stack tbody td.kam-cell--action .form-select {
+    width: 100%;
+    min-height: 40px;
+  }
+
+  /* Loading and empty rows stay plain, not cards. */
+  .kam-table--stack tbody td[colspan] {
+    display: block;
+    text-align: center;
+  }
+
+  .kam-table--stack tbody tr:has(td[colspan]) {
+    border: 0;
+    padding: 0;
+    background: transparent;
+  }
+
+  .kam-search,
+  .kam-segmented {
+    width: 100%;
+  }
+
+  .kam-segmented__item {
+    flex: 1;
+    justify-content: center;
+    padding: 0.45rem 0.5rem;
+  }
+
+  .kam-person__sub {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+}
+
+@media (max-width: 575.98px) {
+  .kam-section-actions,
+  .kam-section-actions .btn {
+    width: 100%;
+    justify-content: center;
+  }
+
+  .kam-intro .btn {
+    margin-left: auto;
+  }
+
+  .kam-stat-note {
+    font-size: 0.72rem;
+  }
+
+  .kam-section-head .dashboard-kpi-chip {
+    display: none;
+  }
+}
