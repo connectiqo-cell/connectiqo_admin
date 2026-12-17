@@ -42,6 +42,16 @@ const LABEL_OVERRIDES = {
   linkedin_url: "LinkedIn",
   youtube_url: "YouTube",
   x_url: "X (Twitter)",
+  wallet_delta: "Wallet change",
+  total_paid: "Total paid",
+  gst_amount: "GST",
+  amount_paid: "Amount paid",
+  budget_per_winner: "Budget / winner",
+  total_topped_up: "Topped up",
+  total_spent: "Spent",
+  receipt_number: "Receipt #",
+  brand_id: "Brand",
+  creator_id: "Creator",
 };
 
 /** Product wording: the app's mentors are "creators", learners are who "booked". */
@@ -82,7 +92,12 @@ export function inferKind(key, value, personColumns = {}) {
   if (personColumns?.[key]) return "person";
   if (/_paise$/.test(key)) return "paise";
   if (/_percent$/.test(key)) return "percent";
-  if (/^(amount|balance|price_per_hour|total_earned|total_withdrawn|unlock_price)$|_amount$/.test(key)) return "inr";
+  if (
+    /^(amount|balance|price_per_hour|total_earned|total_withdrawn|unlock_price|total_topped_up|total_spent|total_paid|wallet_delta|amount_paid|budget_per_winner|platform_fee)$|_amount$/.test(
+      key
+    )
+  )
+    return "inr";
   if (typeof value === "boolean" || /^is_/.test(key)) return "boolean";
   if (key === "status" || /_status$/.test(key)) return "status";
   if (/_at$|_until$|_deadline$/.test(key)) return "datetime";

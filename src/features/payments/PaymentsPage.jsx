@@ -36,6 +36,39 @@ const PAYMENT_RESOURCES = [
     filterFields: [{ key: "status", label: "Status", options: ["all", "pending", "completed", "paid", "unpaid"] }],
     searchColumns: ["status", "source", "notes"],
   },
+  {
+    id: "brandWallets",
+    label: "Brand wallets",
+    tableName: "brand_wallets",
+    description: "Brand balances, total topped up, and total spent.",
+    compactColumns: ["id", "balance", "total_topped_up", "total_spent", "updated_at"],
+  },
+  {
+    id: "brandWalletTx",
+    label: "Brand wallet transactions",
+    tableName: "brand_wallet_transactions",
+    description:
+      "Wallet top-ups (Razorpay) and campaign payments debited from brand wallets. Launching a campaign is free — only top-ups and per-winner unlocks move money.",
+    compactColumns: ["brand_id", "type", "wallet_delta", "total_paid", "receipt_number", "created_at"],
+    filterFields: [{ key: "type", label: "Type", options: ["all", "topup", "advance", "final", "refund"] }],
+    searchColumns: ["type", "razorpay_order_id", "razorpay_payment_id"],
+  },
+  {
+    id: "campaignUnlocks",
+    label: "Campaign unlocks",
+    tableName: "campaign_unlocks",
+    description: "Per-winner payments made from a brand's wallet to unlock full ownership of a submitted video.",
+    compactColumns: ["brand_id", "creator_id", "campaign_id", "amount_paid", "unlocked_at", "receipt_number"],
+  },
+  {
+    id: "campaigns",
+    label: "Campaigns",
+    tableName: "campaigns",
+    description: "Brand campaigns — budget per winner, winner count, and status.",
+    compactColumns: ["brand_id", "title", "budget_per_winner", "winner_count", "status", "created_at"],
+    filterFields: [{ key: "status", label: "Status", options: ["all", "draft", "published", "closed"] }],
+    searchColumns: ["title", "status", "category", "location"],
+  },
 ];
 
 const plural = (n, word) => `${n.toLocaleString()} ${word}${n === 1 ? "" : "s"}`;
@@ -227,6 +260,46 @@ export function PaymentsPage() {
               tone="warning"
               value={formatInr(tx.unpaid.total)}
               note={`${plural(tx.unpaid.count, "checkout")} never completed — not money received`}
+            />
+          </div>
+        ) : null}
+      </section>
+
+      {/* Brand campaign wallets */}
+      <section aria-labelledby="brand-wallets-overview">
+        <h2 id="brand-wallets-overview" className="h5 mb-2">Brand campaign wallets</h2>
+        {summaryLoading && !summary ? (
+          <SummarySkeleton />
+        ) : summary ? (
+          <div className="row g-3">
+            <SummaryCard
+              label="Brand wallet balance"
+              icon="account_balance_wallet"
+              tone="info"
+              value={formatInr(summary.brandWallets.balance)}
+              note={`${plural(summary.brandWallets.count, "brand wallet")} · held, not yet spent`}
+              title="Held as credit for future per-winner unlocks — brands only pay when they approve a video."
+            />
+            <SummaryCard
+              label="Top-ups collected"
+              icon="payments"
+              tone="success"
+              value={formatInr(summary.brandWalletTx.topup.total)}
+              note={plural(summary.brandWalletTx.topup.count, "top-up")}
+            />
+            <SummaryCard
+              label="Platform revenue (wallets)"
+              icon="account_balance"
+              value={formatInr(summary.brandWalletTx.platformRevenue)}
+              note="Platform fee + GST from top-ups"
+            />
+            <SummaryCard
+              label="Paid to creators (unlocks)"
+              icon="lock_open"
+              tone="warning"
+              value={formatInr(summary.campaignUnlocks.total)}
+              note={plural(summary.campaignUnlocks.count, "unlock")}
+              title="Per-winner payments debited from brand wallets when a brand approves and unlocks a submission"
             />
           </div>
         ) : null}

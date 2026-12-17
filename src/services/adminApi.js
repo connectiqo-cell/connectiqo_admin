@@ -43,6 +43,10 @@ export const ALLOWED_TABLES = new Set([
   "withdrawal_requests",
   "availability_slots",
   "user_reports",
+  "brand_wallets",
+  "brand_wallet_transactions",
+  "campaigns",
+  "campaign_unlocks",
   // app_categories / wallet_transactions were listed here but don't exist in the
   // database; add them back once those tables are created.
 ]);
@@ -106,6 +110,22 @@ export const TABLE_SEARCH_COLUMNS = {
     text: ["reason", "details", "context_type", "status"],
     uuid: ["id", "reporter_id", "reported_user_id", "context_id"],
   },
+  brand_wallets: {
+    text: [],
+    uuid: ["id"],
+  },
+  brand_wallet_transactions: {
+    text: ["type", "razorpay_order_id", "razorpay_payment_id"],
+    uuid: ["id", "brand_id", "campaign_id", "application_id"],
+  },
+  campaigns: {
+    text: ["title", "status", "category", "location", "content_type"],
+    uuid: ["id", "brand_id"],
+  },
+  campaign_unlocks: {
+    text: ["razorpay_order_id", "razorpay_payment_id"],
+    uuid: ["id", "application_id", "campaign_id", "brand_id", "creator_id"],
+  },
 };
 
 /**
@@ -120,6 +140,10 @@ export const PERSON_COLUMNS = {
   availability_slots: { mentor_id: "Creator" },
   mentor_wallets: { id: "Creator" },
   user_reports: { reporter_id: "Reported by", reported_user_id: "Reported user" },
+  brand_wallets: { id: "Brand" },
+  brand_wallet_transactions: { brand_id: "Brand" },
+  campaigns: { brand_id: "Brand" },
+  campaign_unlocks: { brand_id: "Brand", creator_id: "Creator" },
 };
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -1026,11 +1050,14 @@ const toRupees = (paise) => paise / 100;
  * Only `collected` transactions count as money received; unpaid checkouts are reported separately.
  */
 export async function getPaymentSummary(config) {
-  const [transactions, earnings, wallets, withdrawals] = await Promise.all([
+  const [transactions, earnings, wallets, withdrawals, brandWallets, brandWalletTx, campaignUnlocks] = await Promise.all([
     listAllRows(config, "transactions", "id, status, amount_total_paise, mentor_earning_paise, platform_fee_paise"),
     listAllRows(config, "earnings", "id, status, amount"),
     listAllRows(config, "mentor_wallets", "id, balance, total_earned, total_withdrawn"),
     listAllRows(config, "withdrawal_requests", "id, status, amount"),
+    listAllRows(config, "brand_wallets", "id, balance, total_topped_up, total_spent"),
+    listAllRows(config, "brand_wallet_transactions", "id, type, wallet_delta, platform_fee, gst_amount, total_paid"),
+    listAllRows(config, "campaign_unlocks", "id, amount_paid"),
   ]);
 
   const tx = { collected: null, unpaid: null, failed: null, refunded: null, other: null };
@@ -1062,9 +1089,9 @@ export async function getPaymentSummary(config) {
   });
 
   const sumRupees = (rows, field) => toRupees(rows.reduce((sum, row) => sum + rupeesAsPaise(row[field]), 0));
-  const sumBy = (rows, predicate) => {
+  const sumBy = (rows, predicate, field = "amount") => {
     const matching = rows.filter(predicate);
-    return { count: matching.length, total: sumRupees(matching, "amount") };
+    return { count: matching.length, total: sumRupees(matching, field) };
   };
   const isStatus = (...statuses) => (row) => statuses.includes(String(row.status || "").toLowerCase());
 
@@ -1089,6 +1116,29 @@ export async function getPaymentSummary(config) {
       count: withdrawals.length,
       pending: sumBy(withdrawals, isStatus("pending")),
       approved: sumBy(withdrawals, isStatus("approved", "paid", "processed")),
+    },
+    brandWallets: {
+      count: brandWallets.length,
+      balance: sumRupees(brandWallets, "balance"),
+      toppedUp: sumRupees(brandWallets, "total_topped_up"),
+      spent: sumRupees(brandWallets, "total_spent"),
+    },
+    brandWalletTx: {
+      count: brandWalletTx.length,
+      topup: sumBy(brandWalletTx, (row) => row.type === "topup", "total_paid"),
+      final: sumBy(brandWalletTx, (row) => row.type === "final", "wallet_delta"),
+      advance: sumBy(brandWalletTx, (row) => row.type === "advance", "wallet_delta"),
+      refund: sumBy(brandWalletTx, (row) => row.type === "refund", "wallet_delta"),
+      // Platform's actual cut — only topups carry a fee/GST; launches and unlocks don't.
+      platformRevenue: toRupees(
+        brandWalletTx
+          .filter((row) => row.type === "topup")
+          .reduce((sum, row) => sum + rupeesAsPaise(row.platform_fee) + rupeesAsPaise(row.gst_amount), 0)
+      ),
+    },
+    campaignUnlocks: {
+      count: campaignUnlocks.length,
+      total: sumRupees(campaignUnlocks, "amount_paid"),
     },
   };
 }
